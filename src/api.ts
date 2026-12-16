@@ -25,6 +25,7 @@ export interface Operation {
   parking_location: string; overnight_allowed: string; overnight_location: string; overnight_from: string; overnight_to: string;
   q_kb1_main: string; q_kb1_reserve: string; q_kb2_main: string; q_kb2_reserve: string;
   q_kb3_main: string; q_kb3_reserve: string; q_kb4_main: string; q_kb4_reserve: string;
+  reserve_order: string; finalized_at?: string; finalized_by?: string;
   counts?: Counts; my?: Registration | null; can_register?: boolean; my_quota?: MyQuota;
 }
 export interface Registration {
@@ -118,3 +119,10 @@ export function hoursOf(op: Partial<Operation> | undefined, r: Registration) {
   if (d < 0) d += 24 * 60;
   return Math.round((d / 60) * 10) / 10;
 }
+
+export const parseOrder = (s?: string) => {
+  const l = (s || '').toUpperCase().split(/[^A-Z0-9]+/).filter((p) => (QUOTA_PLATOONS as readonly string[]).includes(p));
+  QUOTA_PLATOONS.forEach((p) => { if (!l.includes(p)) l.push(p); });
+  return l.filter((p, i) => l.indexOf(p) === i);
+};
+export interface FinalizeResult { op_id: string; finalized_at: string; filled: { reg_id: string; cas_no: string; name: string; from: string; to: string }[]; confirmed: number; pending: number; reserve_left: number; manpower: number }

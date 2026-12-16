@@ -19,7 +19,7 @@ var SHEETS = {
     'dress_code', 'equipment', 'meals', 'rest_area', 'transport', 'parking', 'manpower', 'shifts', 'qualifications',
     'oic', 'contact', 'deadline', 'approval', 'status', 'remarks', 'created_by', 'created_at',
     'parking_location', 'overnight_allowed', 'overnight_location', 'overnight_from', 'overnight_to',
-    'q_kb1_main', 'q_kb1_reserve', 'q_kb2_main', 'q_kb2_reserve', 'q_kb3_main', 'q_kb3_reserve', 'q_kb4_main', 'q_kb4_reserve'],
+    'q_kb1_main', 'q_kb1_reserve', 'q_kb2_main', 'q_kb2_reserve', 'q_kb3_main', 'q_kb3_reserve', 'q_kb4_main', 'q_kb4_reserve', 'reserve_order', 'finalized_at', 'finalized_by'],
   Registrations: ['id', 'op_id', 'cas_no', 'name', 'rank', 'title', 'platoon', 'shift', 'meal', 'meal_pref', 'parking',
     'vehicle_no', 'transport', 'remarks', 'status', 'attendance', 'check_in', 'check_out', 'admin_remarks',
     'created_at', 'updated_at', 'park_from', 'park_to', 'overnight'],
@@ -36,8 +36,18 @@ function setup() {
     sh.getRange(1, 1, 1000, headers.length).setNumberFormat('@');
     sh.setFrozenRows(1);
   });
+  installTrigger_();
   return 'OK';
 }
+
+// 每 15 分鐘檢查截止行動並自動正式輸出 Time-driven trigger for auto-finalize
+function installTrigger_() {
+  if (typeof ScriptApp === 'undefined') return;
+  ScriptApp.getProjectTriggers().forEach(function (t) { if (t.getHandlerFunction() === 'autoFinalize') ScriptApp.deleteTrigger(t); });
+  ScriptApp.newTrigger('autoFinalize').timeBased().everyMinutes(15).create();
+}
+
+function autoFinalize() { return finalizeDue_(); }
 
 /* ---------- HTTP 入口 ---------- */
 function doGet() {
@@ -75,6 +85,7 @@ function handle_(req) {
   if (a === 'me') return s;
 
   // 隊員 Member
+  finalizeDue_();
   if (a === 'listOperations') return listOperationsForMember_(s);
   if (a === 'register') return withLock_(function () { return register_(s, req); });
   if (a === 'withdraw') return withLock_(function () { return withdraw_(s, req.reg_id); });
@@ -92,6 +103,7 @@ function handle_(req) {
     if (s.role !== 'admin') throw new Error('只限中隊管理員 Admin only');
     if (a === 'admin.saveOperation') return withLock_(function () { return adminSaveOperation_(s, req.op || {}); });
     if (a === 'admin.setOperationStatus') return withLock_(function () { return adminSetOperationStatus_(s, req.op_id, req.status); });
+    if (a === 'admin.finalizeOperation') return withLock_(function () { return finalize_(findOp_(req.op_id), s.cas_no); });
     if (a === 'admin.deleteOperation') return withLock_(function () { return adminDeleteOperation_(s, req.op_id, req.confirm); });
     if (a === 'admin.deleteRegistration') return withLock_(function () { return adminDeleteRegistration_(s, req.reg_id, req.confirm); });
     if (a === 'admin.importMembers') return withLock_(function () { return adminImportMembers_(s, req.members || []); });
@@ -373,6 +385,72 @@ function promotePlatoonReserve_(op) {
   });
 }
 
+/* ---------- 正式輸出人手 Finalize Manpower ---------- */
+// 後備次序 Reserve priority, e.g. "KB1>KB2>KB3>KB4"
+function reserveOrder_(op) {
+  var list = str_(op.reserve_order).toUpperCase().split(/[>,，\s]+/).filter(function (p) { return QUOTA_PLATOONS.indexOf(p) >= 0; });
+  QUOTA_PLATOONS.forEach(function (p) { if (list.indexOf(p) < 0) list.push(p); });
+  return list.filter(function (p, i) { return list.indexOf(p) === i; });
+}
+
+// 截止後自動正式輸出 Auto-finalize ops past deadline
+function finalizeDue_() {
+  var now = now_();
+  var due = readTable_('Operations').filter(function (o) {
+    return o.status === 'open' && o.deadline && now > o.deadline && !o.finalized_at;
+  });
+  if (!due.length) return 0;
+  withLock_(function () {
+    due.forEach(function (o) {
+      var cur = findOp_(o.id);
+      if (!cur.finalized_at) finalize_(cur, 'system');
+    });
+  });
+  return due.length;
+}
+
+/**
+ * 正式輸出：
+ * 1. 同分隊後備先補同分隊正選空位；
+ * 2. 仍有空位時，按後備次序（例：KB1>KB2>KB3>KB4）由其他分隊後備補上；
+ * 3. 停止報名，記錄輸出時間，名單即為最終 Nominal Roll。
+ */
+function finalize_(op, by) {
+  if (op.status === 'cancelled') throw new Error('行動已取消 Operation cancelled');
+  var filled = [];
+  if (hasQuota_(op)) {
+    promotePlatoonReserve_(op);
+    var regs = readTable_('Registrations').filter(function (r) { return r.op_id === op.id; });
+    var vacancies = [];
+    QUOTA_PLATOONS.forEach(function (p) {
+      var gap = quotaOf_(op, p).main - platoonUsed_(op, regs, p).main;
+      for (var i = 0; i < gap; i++) vacancies.push(p);
+    });
+    var order = reserveOrder_(op);
+    var pool = regs.filter(function (r) { return r.status === 'waitlist'; }).sort(function (a, b) {
+      var pa = order.indexOf(a.platoon), pb = order.indexOf(b.platoon);
+      if (pa < 0) pa = 99; if (pb < 0) pb = 99;
+      return pa - pb || a.created_at.localeCompare(b.created_at);
+    });
+    vacancies.forEach(function (gapPlatoon) {
+      var r = pool.shift();
+      if (!r) return;
+      r.status = 'confirmed'; r.updated_at = now_();
+      r.admin_remarks = (r.admin_remarks ? r.admin_remarks + '；' : '') + '後備補上 ' + gapPlatoon + ' 空缺 Filled ' + gapPlatoon + ' vacancy';
+      update_('Registrations', r._row, r);
+      filled.push({ reg_id: r.id, cas_no: r.cas_no, name: r.name, from: r.platoon, to: gapPlatoon });
+      log_(by, 'finalizeFill', op.id + ' ' + r.id + ' ' + r.platoon + '->' + gapPlatoon);
+    });
+  } else {
+    promoteWaitlist_(op);
+  }
+  op.status = 'closed'; op.finalized_at = now_(); op.finalized_by = by;
+  update_('Operations', op._row, op);
+  log_(by, 'finalize', op.id + ' 補位 ' + filled.length);
+  var c = counts_(readTable_('Registrations').filter(function (r) { return r.op_id === op.id; }))[op.id] || emptyCounts_();
+  return { op_id: op.id, finalized_at: op.finalized_at, filled: filled, confirmed: c.confirmed, pending: c.pending, reserve_left: c.waitlist, manpower: Number(op.manpower || 0) };
+}
+
 function withdraw_(s, regId) {
   var r = readTable_('Registrations').filter(function (x) { return x.id === regId && x.cas_no === s.cas_no; })[0];
   if (!r) throw new Error('找不到報名紀錄 Registration not found');
@@ -416,6 +494,7 @@ function adminSaveOperation_(s, op) {
     if (!(n >= 0)) throw new Error('名額必須為 0 或正整數 Quota must be a whole number');
     rec[k] = n ? String(n) : '';
   });
+  rec.reserve_order = reserveOrder_(rec).join('>');
   if (hasQuota_(rec)) {
     var total = 0;
     QUOTA_PLATOONS.forEach(function (p) { total += quotaOf_(rec, p).main; });
@@ -425,6 +504,8 @@ function adminSaveOperation_(s, op) {
   }
   if (cur) {
     rec.id = cur.id; rec.created_by = cur.created_by; rec.created_at = cur.created_at;
+    rec.finalized_at = cur.finalized_at; rec.finalized_by = cur.finalized_by;
+    if (rec.status === 'open' && cur.finalized_at) { rec.finalized_at = ''; rec.finalized_by = ''; } // 重新開放 Re-open
     rec.status = rec.status || cur.status;
     update_('Operations', cur._row, rec);
     log_(s.cas_no, 'updateOperation', rec.id);
@@ -433,6 +514,7 @@ function adminSaveOperation_(s, op) {
     rec.id = 'OP' + Utilities.formatDate(new Date(), TZ, 'yyMMdd') + '-' + uuid_().slice(0, 4).toUpperCase();
     rec.status = rec.status || 'open';
     rec.approval = rec.approval || 'auto';
+    rec.finalized_at = ''; rec.finalized_by = '';
     rec.created_by = s.cas_no; rec.created_at = now_();
     append_('Operations', rec);
     log_(s.cas_no, 'createOperation', rec.id);

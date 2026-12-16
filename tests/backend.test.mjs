@@ -1,7 +1,8 @@
 import fs from 'node:fs';
 import { loadGas } from '../src/backend/gasShim.js';
 const code = fs.readFileSync(new URL('../apps-script/Code.gs', import.meta.url), 'utf8');
-const store = {}; const g = loadGas(code, store); g.setup();
+const store = {};
+const SHEET_IDX=(k)=>store.Operations[0].indexOf(k); const g = loadGas(code, store); g.setup();
 store.Members.push(['1','管理','V','DC1','KB0','M','05','admin','password123','Y',''],['2','甲','I','M','KB1','M','07','member','','Y',''],['3','乙','I','M','KB2','F','08','member','','Y',''],['4','丙','I','M','KB3','F','9','member','','Y','']);
 const ok=(r,msg)=>{ if(!r.ok) throw new Error(msg+': '+r.error); return r.data; };
 const bad=(r,msg)=>{ if(r.ok) throw new Error('expected fail: '+msg); console.log('  expected fail:',msg,'->',r.error); };
@@ -62,4 +63,25 @@ const after=ok(g.call({action:'admin.listRegistrations',token:A,op_id:qop.id}),'
 if(after.find(r=>r.id===a2.id).status!=='confirmed') throw new Error('reserve not promoted');
 const ops=ok(g.call({action:'admin.listOperations',token:A}),'aops').find(o=>o.id===qop.id);
 console.log('by_platoon',JSON.stringify(ops.counts.by_platoon));
+// ---- 正式輸出 Finalize：跨分隊後備補位 ----
+store.Members.push(['22','KB2乙','I','M','KB2','M','22','member','','Y',''],['32','KB3乙','I','M','KB3','M','32','member','','Y',''],['41','KB4甲','I','M','KB4','M','41','member','','Y',''],['42','KB4乙','I','M','KB4','M','42','member','','Y','']);
+const k22=tk('22','22'),k32=tk('32','32'),k41=tk('41','41'),k42=tk('42','42');
+// KB1 主隊：正選 3、無後備；KB3/KB4 各正選 1 後備 1；次序 KB4>KB3
+const fop=ok(g.call({action:'admin.saveOperation',token:A,op:{title:'F',date:'2099-04-01',muster_time:'09:00',manpower:'5',q_kb1_main:'3',q_kb1_reserve:'0',q_kb3_main:'1',q_kb3_reserve:'1',q_kb4_main:'1',q_kb4_reserve:'1',reserve_order:'KB4>KB3'}}),'fop');
+if(fop.reserve_order!=='KB4>KB3>KB1>KB2') throw new Error('order '+fop.reserve_order);
+const kb1reg=ok(g.call({action:'register',token:k11,op_id:fop.id}),'f kb1');
+ok(g.call({action:'register',token:k31,op_id:fop.id}),'f31'); const r32=ok(g.call({action:'register',token:k32,op_id:fop.id}),'f32');
+ok(g.call({action:'register',token:k41,op_id:fop.id}),'f41'); const r42=ok(g.call({action:'register',token:k42,op_id:fop.id}),'f42');
+if(r32.status!=='waitlist'||r42.status!=='waitlist') throw new Error('reserve');
+const fin=ok(g.call({action:'admin.finalizeOperation',token:A,op_id:fop.id}),'finalize');
+console.log('finalize',JSON.stringify(fin));
+if(fin.filled.length!==2||fin.filled[0].from!=='KB4'||fin.filled[1].from!=='KB3'||fin.filled[0].to!=='KB1') throw new Error('fill order');
+bad(g.call({action:'register',token:k21,op_id:fop.id}),'after finalize');
+// 截止自動輸出 Auto finalize at deadline
+const aop=ok(g.call({action:'admin.saveOperation',token:A,op:{title:'Auto',date:'2099-05-01',muster_time:'09:00',manpower:'1',q_kb1_main:'1'}}),'aop');
+const row=store.Operations.find(r=>r[0]===aop.id); row[SHEET_IDX('deadline')]='2000-01-01T00:00';
+ok(g.call({action:'me',token:A}),'me');
+ok(g.call({action:'myRegistrations',token:k11}),'trigger lazy');
+const aop2=ok(g.call({action:'admin.listOperations',token:A}),'l').find(o=>o.id===aop.id);
+if(aop2.status!=='closed'||!aop2.finalized_at||aop2.finalized_by!=='system') throw new Error('auto finalize '+JSON.stringify(aop2));
 console.log('ALL OK');

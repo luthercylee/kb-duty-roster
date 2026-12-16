@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import * as XLSX from 'xlsx';
-import { call, fmtDate, fmtDT, hasQuota, OP_STATUS, OP_TYPES, PLATOONS, qKey, QUOTA_PLATOONS, splitShifts, STATUS_LABEL, type Member, type Operation, type Registration, type User } from './api';
+import { call, fmtDate, fmtDT, hasQuota, parseOrder, type FinalizeResult, OP_STATUS, OP_TYPES, PLATOONS, qKey, QUOTA_PLATOONS, splitShifts, STATUS_LABEL, type Member, type Operation, type Registration, type User } from './api';
 import { OpDetails } from './Member';
 import Reports, { nominalRollRows } from './Reports';
 import { Badge, ConfirmDelete, Empty, ErrorBox, Modal, Spinner, Tabs, exportXlsx } from './ui';
@@ -10,8 +10,35 @@ const EMPTY_OP: Partial<Operation> = {
   dress_code: 'Working Dress 工作服', equipment: '', meals: '', rest_area: '', transport: '', parking: '', manpower: '',
   shifts: '', qualifications: '', oic: '', contact: '', deadline: '', approval: 'auto', status: 'open', remarks: '',
   parking_location: '民安隊總部 CAS HQ', overnight_allowed: 'N', overnight_location: '', overnight_from: '', overnight_to: '',
-  q_kb1_main: '', q_kb1_reserve: '', q_kb2_main: '', q_kb2_reserve: '', q_kb3_main: '', q_kb3_reserve: '', q_kb4_main: '', q_kb4_reserve: '',
+  q_kb1_main: '', q_kb1_reserve: '', q_kb2_main: '', q_kb2_reserve: '', q_kb3_main: '', q_kb3_reserve: '', q_kb4_main: '', q_kb4_reserve: '', reserve_order: 'KB1>KB2>KB3>KB4',
 };
+
+/** 後備次序 Reserve priority editor */
+function ReserveOrder({ f, set }: { f: Partial<Operation>; set: (v: string) => void }) {
+  const order = parseOrder(f.reserve_order);
+  const move = (i: number, d: number) => { const l = [...order]; const j = i + d; if (j < 0 || j >= l.length) return; [l[i], l[j]] = [l[j], l[i]]; set(l.join('>')); };
+  return (
+    <div className="sm:col-span-2">
+      <span className="label">後備補位次序 Reserve Priority</span>
+      <div className="flex flex-wrap items-center gap-1.5" data-testid="reserve-order">
+        {order.map((p, i) => {
+          const noRes = !Number(f[qKey(p, 'reserve')] || 0);
+          return (
+            <div key={p} className="flex items-center gap-1">
+              {i > 0 && <span className="text-slate-400">&gt;</span>}
+              <div className={`flex items-center rounded-md border ${noRes ? 'border-dashed border-slate-300 text-slate-400' : 'border-navy-200 bg-navy-50 text-navy-800'}`}>
+                <button type="button" className="px-1.5 py-1 text-xs disabled:opacity-30" disabled={i === 0} onClick={() => move(i, -1)} aria-label={`${p} 上移`} data-testid={`button-order-up-${p}`}>◀</button>
+                <span className="px-1 text-sm font-semibold">{p}</span>
+                <button type="button" className="px-1.5 py-1 text-xs disabled:opacity-30" disabled={i === order.length - 1} onClick={() => move(i, 1)} aria-label={`${p} 下移`} data-testid={`button-order-down-${p}`}>▶</button>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+      <p className="mt-1 text-xs text-slate-500">正式輸出人手時，如某分隊正選有空位，先由同分隊後備補上；仍有空位時，按此次序由其他分隊後備補上（同分隊按報名先後）。虛線表示該分隊沒有後備位置（例如行動主隊）。</p>
+    </div>
+  );
+}
 
 /** 分隊名額設定 Platoon quota editor */
 function QuotaEditor({ f, set }: { f: Partial<Operation>; set: (k: keyof Operation, v: string) => void }) {
@@ -119,6 +146,7 @@ function OpForm({ initial, onSaved }: { initial: Partial<Operation>; onSaved: (o
       <div className="hidden sm:block" />
       <h4 className="text-xs font-semibold text-slate-600 sm:col-span-2">分隊名額 Platoon Quota</h4>
       <QuotaEditor f={f} set={(k, v) => setF((p) => ({ ...p, [k]: v }))} />
+      {hasQuota(f) && <ReserveOrder f={f} set={(v) => setF((p) => ({ ...p, reserve_order: v }))} />}
       <F label="更次 Shifts（逗號分隔）">{inp('shifts', { placeholder: '全更,上半更,下半更' })}</F>
       <F label="資格要求 Qualifications">{inp('qualifications', { placeholder: 'First Aid、Chain Saw…' })}</F>
       <F label="報名截止 Deadline">{inp('deadline', { type: 'datetime-local' })}</F>
@@ -242,12 +270,19 @@ function PlatoonQuotaTable({ op, regs }: { op: Operation; regs: Registration[] }
   );
 }
 
-function OpManage({ op, user, onBack, onEdit }: { op: Operation; user: User; onBack: () => void; onEdit: () => void }) {
+function OpManage({ op, user, onBack, onEdit, onChanged }: { op: Operation; user: User; onBack: () => void; onEdit: () => void; onChanged: () => void }) {
   const [regs, setRegs] = useState<Registration[] | null>(null);
   const [err, setErr] = useState('');
   const [filter, setFilter] = useState('active');
   const [showInfo, setShowInfo] = useState(false);
   const [del, setDel] = useState(false);
+  const [fin, setFin] = useState<'' | 'ask' | 'busy' | FinalizeResult>('');
+  const [finErr, setFinErr] = useState('');
+  const doFinalize = async () => {
+    setFin('busy'); setFinErr('');
+    try { const r = await call<FinalizeResult>('admin.finalizeOperation', { op_id: op.id }); setFin(r); load(); onChanged(); }
+    catch (e) { setFinErr((e as Error).message); setFin('ask'); }
+  };
   const load = useCallback(() => { call<Registration[]>('admin.listRegistrations', { op_id: op.id }).then(setRegs).catch((e) => setErr(e.message)); }, [op.id]);
   useEffect(load, [load]);
   const list = useMemo(() => (regs || []).filter((r) => filter === 'all' || (filter === 'active' ? ['confirmed', 'pending', 'waitlist'].includes(r.status) : r.status === filter))
@@ -267,11 +302,15 @@ function OpManage({ op, user, onBack, onEdit }: { op: Operation; user: User; onB
         <button className="btn-outline" onClick={() => setShowInfo(true)}>行動資料</button>
         {isAdmin && <button className="btn-outline" onClick={onEdit} data-testid="button-edit-op">修改</button>}
         <button className="btn-outline" onClick={exportRoll} disabled={!regs} data-testid="button-export-roll">匯出 Nominal Roll</button>
+        {isAdmin && op.status !== 'cancelled' && <button className="btn-accent" onClick={() => setFin('ask')} data-testid="button-finalize">{op.finalized_at ? '重新正式輸出' : '正式輸出人手'}</button>}
         {isAdmin && <button className="rounded-md border border-red-300 px-3 py-2 text-sm font-medium text-red-700 hover:bg-red-50" onClick={() => setDel(true)} data-testid="button-delete-op">刪除更份</button>}
       </div>
       <div className="card p-4">
         <p className="text-xs font-medium text-ember-700">{op.type}</p>
         <h2 className="text-lg font-semibold text-navy-800">{op.title}</h2>
+        {op.finalized_at
+          ? <p className="mt-1"><Badge cls="bg-navy-50 text-navy-700 ring-navy-200">已正式輸出 Finalized {fmtDT(op.finalized_at)}{op.finalized_by === 'system' ? '（截止自動）' : ''}</Badge></p>
+          : op.deadline ? <p className="mt-1 text-xs text-slate-500">報名截止 {fmtDT(op.deadline)} 時會自動正式輸出人手</p> : null}
         <p className="mt-1 text-sm text-slate-600">{fmtDate(op.date)} · {op.muster_time}–{op.dismiss_time} · {op.assembly_point || op.location} · 需要 {op.manpower || '不限'} 人 · {op.approval === 'manual' ? 'PC 批核' : '自動確認'}</p>
         <div className="mt-3 flex flex-wrap gap-2 text-xs">
           {Object.entries(STATUS_LABEL).map(([k, v]) => <Badge key={k} cls={v.cls}>{v.zh} {stat[k] || 0}</Badge>)}
@@ -294,6 +333,40 @@ function OpManage({ op, user, onBack, onEdit }: { op: Operation; user: User; onB
             <tbody>{list.map((r) => <RegRow key={r.id + r.updated_at} r={r} onSaved={load} canEdit canDelete={isAdmin} />)}</tbody>
           </table>
         </div>
+      )}
+      {fin && (
+        <Modal title="正式輸出人手 Finalize Manpower" onClose={() => fin !== 'busy' && setFin('')}>
+          {typeof fin === 'object' ? (
+            <div className="space-y-3 text-sm" data-testid="finalize-result">
+              <p className="font-semibold text-navy-800">已正式輸出，報名已截止。</p>
+              <p>正選 <b>{fin.confirmed}</b>{fin.manpower ? ` / ${fin.manpower}` : ''} 人{fin.pending ? `，待批核 ${fin.pending} 人` : ''}，餘下後備 {fin.reserve_left} 人。</p>
+              {fin.manpower > 0 && fin.confirmed + fin.pending < fin.manpower && <p className="font-medium text-red-600">仍欠 {fin.manpower - fin.confirmed - fin.pending} 人，後備已用完，請手動加人。</p>}
+              {fin.filled.length > 0 ? (
+                <div><p className="font-medium">跨分隊後備補位：</p>
+                  <ul className="mt-1 list-disc pl-5">{fin.filled.map((x) => <li key={x.reg_id}>{x.from} {x.name}（{x.cas_no}）→ 補 {x.to} 空缺</li>)}</ul>
+                </div>
+              ) : <p className="text-slate-500">{fin.manpower > 0 && fin.confirmed + fin.pending < fin.manpower ? '沒有可用後備作跨分隊補位。' : '無需跨分隊補位。'}</p>}
+              <div className="flex gap-2">
+                <button className="btn-primary flex-1" onClick={exportRoll} disabled={!regs} data-testid="button-finalize-export">匯出 Nominal Roll</button>
+                <button className="btn-outline flex-1" onClick={() => setFin('')}>關閉</button>
+              </div>
+            </div>
+          ) : (
+            <div className="space-y-3 text-sm">
+              <p>系統會：</p>
+              <ol className="list-decimal space-y-1 pl-5 text-slate-700">
+                <li>由同分隊後備補上該分隊正選空位；</li>
+                <li>仍有空位時，按後備次序 <b>{parseOrder(op.reserve_order).join(' > ')}</b> 由其他分隊後備補上；</li>
+                <li>停止報名，正選名單即為最終報名名單 Nominal Roll。</li>
+              </ol>
+              <ErrorBox msg={finErr} />
+              <div className="flex gap-2">
+                <button className="btn-outline flex-1" onClick={() => setFin('')} disabled={fin === 'busy'}>取消</button>
+                <button className="btn-accent flex-1" onClick={doFinalize} disabled={fin === 'busy'} data-testid="button-confirm-finalize">{fin === 'busy' ? '處理中…' : '確認正式輸出'}</button>
+              </div>
+            </div>
+          )}
+        </Modal>
       )}
       {del && (
         <ConfirmDelete title="刪除更份 Delete Operation" onClose={() => setDel(false)}
@@ -321,7 +394,7 @@ function OpsAdmin({ user }: { user: User }) {
       <OpForm initial={edit} onSaved={() => { setEdit(null); load(); }} />
     </Modal>
   );
-  if (sel) return <>{<OpManage op={sel} user={user} onBack={() => { setSel(null); load(); }} onEdit={() => setEdit(sel)} />}{modal}</>;
+  if (sel) return <>{<OpManage op={sel} user={user} onBack={() => { setSel(null); load(); }} onEdit={() => setEdit(sel)} onChanged={load} />}{modal}</>;
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center gap-2">
