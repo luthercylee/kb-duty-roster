@@ -9,7 +9,13 @@ export interface User {
   cas_no: string; name: string; rank: string; title: string; platoon: string; gender: string;
   role: Role; admin: boolean; qualifications: string;
 }
-export interface Counts { confirmed: number; pending: number; waitlist: number; total: number }
+export interface PlatoonCount { main: number; reserve: number }
+export interface Counts { confirmed: number; pending: number; waitlist: number; total: number; by_platoon?: Record<string, PlatoonCount> }
+export interface MyQuota { platoon: string; main: number; reserve: number; main_used: number; reserve_used: number }
+export const QUOTA_PLATOONS = ['KB1', 'KB2', 'KB3', 'KB4'] as const;
+export type QuotaKey = `q_${'kb1' | 'kb2' | 'kb3' | 'kb4'}_${'main' | 'reserve'}`;
+export const qKey = (p: string, kind: 'main' | 'reserve') => `q_${p.toLowerCase()}_${kind}` as QuotaKey;
+export const hasQuota = (op: Partial<Operation>) => QUOTA_PLATOONS.some((p) => Number(op[qKey(p, 'main')] || 0) > 0 || Number(op[qKey(p, 'reserve')] || 0) > 0);
 export interface Operation {
   id: string; title: string; type: string; date: string; muster_time: string; dismiss_time: string;
   assembly_point: string; location: string; map_url: string; dress_code: string; equipment: string;
@@ -17,7 +23,9 @@ export interface Operation {
   qualifications: string; oic: string; contact: string; deadline: string; approval: string; status: string;
   remarks: string; created_by?: string; created_at?: string;
   parking_location: string; overnight_allowed: string; overnight_location: string; overnight_from: string; overnight_to: string;
-  counts?: Counts; my?: Registration | null; can_register?: boolean;
+  q_kb1_main: string; q_kb1_reserve: string; q_kb2_main: string; q_kb2_reserve: string;
+  q_kb3_main: string; q_kb3_reserve: string; q_kb4_main: string; q_kb4_reserve: string;
+  counts?: Counts; my?: Registration | null; can_register?: boolean; my_quota?: MyQuota;
 }
 export interface Registration {
   id: string; op_id: string; cas_no: string; name: string; rank: string; title: string; platoon: string;
@@ -71,9 +79,9 @@ export const OP_TYPES = [
 ];
 
 export const STATUS_LABEL: Record<string, { zh: string; en: string; cls: string }> = {
-  confirmed: { zh: '已確認', en: 'Confirmed', cls: 'bg-emerald-50 text-emerald-700 ring-emerald-200' },
+  confirmed: { zh: '正選', en: 'Confirmed', cls: 'bg-emerald-50 text-emerald-700 ring-emerald-200' },
   pending: { zh: '待批核', en: 'Pending', cls: 'bg-amber-50 text-amber-800 ring-amber-200' },
-  waitlist: { zh: '候補', en: 'Waitlist', cls: 'bg-sky-50 text-sky-700 ring-sky-200' },
+  waitlist: { zh: '後備', en: 'Reserve', cls: 'bg-sky-50 text-sky-700 ring-sky-200' },
   withdrawn: { zh: '已退出', en: 'Withdrawn', cls: 'bg-slate-100 text-slate-600 ring-slate-200' },
   rejected: { zh: '不獲安排', en: 'Rejected', cls: 'bg-red-50 text-red-700 ring-red-200' },
 };

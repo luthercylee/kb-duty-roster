@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import * as XLSX from 'xlsx';
-import { call, fmtDate, fmtDT, OP_STATUS, OP_TYPES, PLATOONS, splitShifts, STATUS_LABEL, type Member, type Operation, type Registration, type User } from './api';
+import { call, fmtDate, fmtDT, hasQuota, OP_STATUS, OP_TYPES, PLATOONS, qKey, QUOTA_PLATOONS, splitShifts, STATUS_LABEL, type Member, type Operation, type Registration, type User } from './api';
 import { OpDetails } from './Member';
 import Reports, { nominalRollRows } from './Reports';
 import { Badge, ConfirmDelete, Empty, ErrorBox, Modal, Spinner, Tabs, exportXlsx } from './ui';
@@ -10,7 +10,39 @@ const EMPTY_OP: Partial<Operation> = {
   dress_code: 'Working Dress 工作服', equipment: '', meals: '', rest_area: '', transport: '', parking: '', manpower: '',
   shifts: '', qualifications: '', oic: '', contact: '', deadline: '', approval: 'auto', status: 'open', remarks: '',
   parking_location: '民安隊總部 CAS HQ', overnight_allowed: 'N', overnight_location: '', overnight_from: '', overnight_to: '',
+  q_kb1_main: '', q_kb1_reserve: '', q_kb2_main: '', q_kb2_reserve: '', q_kb3_main: '', q_kb3_reserve: '', q_kb4_main: '', q_kb4_reserve: '',
 };
+
+/** 分隊名額設定 Platoon quota editor */
+function QuotaEditor({ f, set }: { f: Partial<Operation>; set: (k: keyof Operation, v: string) => void }) {
+  const sum = (kind: 'main' | 'reserve') => QUOTA_PLATOONS.reduce((a, p) => a + Number(f[qKey(p, kind)] || 0), 0);
+  return (
+    <div className="sm:col-span-2">
+      <div className="overflow-hidden rounded-md border border-slate-200">
+        <table className="w-full border-collapse text-sm">
+          <thead className="bg-slate-50"><tr><th className="th">分隊 Platoon</th><th className="th">正選 Main</th><th className="th">後備 Reserve</th></tr></thead>
+          <tbody>
+            {QUOTA_PLATOONS.map((p) => (
+              <tr key={p}>
+                <td className="td font-medium text-navy-800">{p}</td>
+                {(['main', 'reserve'] as const).map((kind) => (
+                  <td key={kind} className="td">
+                    <input type="number" min={0} step={1} inputMode="numeric" className="input !w-24 py-1" placeholder="0"
+                      value={(f[qKey(p, kind)] as string) || ''} onChange={(e) => set(qKey(p, kind), e.target.value)} data-testid={`input-quota-${p}-${kind}`} />
+                  </td>
+                ))}
+              </tr>
+            ))}
+            <tr className="bg-slate-50 font-semibold"><td className="td">合計 Total</td><td className="td" data-testid="text-quota-main-total">{sum('main')}</td><td className="td">{sum('reserve')}</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p className="mt-1 text-xs text-slate-500">
+        設定任何分隊名額後，系統按分隊編配：先填正選，額滿轉後備，後備亦滿則不接受報名。正選有人退出時，同分隊後備按報名先後自動補上。名額為 0 的分隊不能報名；KB0 指揮層不受分隊名額限制。全部留空則按「所需人數」計算。
+      </p>
+    </div>
+  );
+}
 
 function F({ label, children, span }: { label: string; children: React.ReactNode; span?: boolean }) {
   return <label className={`block ${span ? 'sm:col-span-2' : ''}`}><span className="label">{label}</span>{children}</label>;
@@ -72,7 +104,13 @@ function OpForm({ initial, onSaved }: { initial: Partial<Operation>; onSaved: (o
         </div>
       </>}
       <H t="人手及報名 Manpower & Registration" />
-      <F label="所需人數 Manpower（0 = 不設上限）">{inp('manpower', { type: 'number', min: 0 })}</F>
+      <h4 className="text-xs font-semibold text-slate-600 sm:col-span-2">分隊名額 Platoon Quota</h4>
+      <QuotaEditor f={f} set={(k, v) => setF((p) => ({ ...p, [k]: v }))} />
+      <F label={hasQuota(f) ? '所需人數 Manpower（按分隊正選自動計算）' : '所需人數 Manpower（0 = 不設上限）'}>
+        {hasQuota(f)
+          ? <input className="input bg-slate-50" readOnly value={QUOTA_PLATOONS.reduce((a, p) => a + Number(f[qKey(p, 'main')] || 0), 0)} data-testid="input-op-manpower" />
+          : inp('manpower', { type: 'number', min: 0 })}
+      </F>
       <F label="更次 Shifts（逗號分隔）">{inp('shifts', { placeholder: '全更,上半更,下半更' })}</F>
       <F label="資格要求 Qualifications">{inp('qualifications', { placeholder: 'First Aid、Chain Saw…' })}</F>
       <F label="報名截止 Deadline">{inp('deadline', { type: 'datetime-local' })}</F>
@@ -80,7 +118,7 @@ function OpForm({ initial, onSaved }: { initial: Partial<Operation>; onSaved: (o
       <F label="聯絡人 Contact">{inp('contact')}</F>
       <F label="批核方式 Approval">
         <select className="input" value={f.approval} onChange={(e) => setF((p) => ({ ...p, approval: e.target.value }))} data-testid="select-op-approval">
-          <option value="auto">自動確認（額滿轉候補）Auto</option>
+          <option value="auto">自動確認（額滿轉後備）Auto</option>
           <option value="manual">PC 逐一批核 Manual</option>
         </select>
       </F>
@@ -172,6 +210,30 @@ function RegRow({ r, onSaved, canEdit, canDelete }: { r: Registration; onSaved: 
   );
 }
 
+function PlatoonQuotaTable({ op, regs }: { op: Operation; regs: Registration[] }) {
+  const used = (p: string, st: string[]) => regs.filter((r) => r.platoon === p && st.includes(r.status)).length;
+  const cell = (u: number, q: number) => <span className={q && u >= q ? 'font-semibold text-ember-700' : ''}>{u} / {q}</span>;
+  return (
+    <div className="mt-3 overflow-x-auto">
+      <table className="w-full max-w-md border-collapse text-sm" data-testid="table-platoon-quota">
+        <thead><tr><th className="th">分隊</th><th className="th">正選 已編／名額</th><th className="th">後備 已編／名額</th></tr></thead>
+        <tbody>
+          {QUOTA_PLATOONS.map((p) => {
+            const qm = Number(op[qKey(p, 'main')] || 0), qr = Number(op[qKey(p, 'reserve')] || 0);
+            return (
+              <tr key={p} className={!qm && !qr ? 'text-slate-400' : ''}>
+                <td className="td font-medium">{p}</td>
+                <td className="td">{!qm && !qr ? '不開放' : cell(used(p, ['confirmed', 'pending']), qm)}</td>
+                <td className="td">{!qm && !qr ? '—' : cell(used(p, ['waitlist']), qr)}</td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
 function OpManage({ op, user, onBack, onEdit }: { op: Operation; user: User; onBack: () => void; onEdit: () => void }) {
   const [regs, setRegs] = useState<Registration[] | null>(null);
   const [err, setErr] = useState('');
@@ -206,6 +268,7 @@ function OpManage({ op, user, onBack, onEdit }: { op: Operation; user: User; onB
         <div className="mt-3 flex flex-wrap gap-2 text-xs">
           {Object.entries(STATUS_LABEL).map(([k, v]) => <Badge key={k} cls={v.cls}>{v.zh} {stat[k] || 0}</Badge>)}
         </div>
+        {hasQuota(op) && <PlatoonQuotaTable op={op} regs={regs || []} />}
       </div>
       {isAdmin || user.role === 'pc' ? <div className="no-print card p-4"><AddReg op={op} onAdded={load} /></div> : null}
       <div className="no-print flex items-center gap-2 text-sm">
@@ -275,7 +338,7 @@ function OpsAdmin({ user }: { user: User }) {
                     <td className="td whitespace-nowrap">{fmtDate(o.date)}<div className="text-xs text-slate-500">{o.muster_time}–{o.dismiss_time}</div></td>
                     <td className="td"><div className="font-medium text-navy-800">{o.title}</div><div className="text-xs text-slate-500">{o.type}</div></td>
                     <td className="td text-sm">{o.assembly_point}</td>
-                    <td className="td whitespace-nowrap text-sm"><b>{c.confirmed}</b>{o.manpower ? ` / ${o.manpower}` : ''}{c.pending ? <div className="text-xs text-amber-700">待批 {c.pending}</div> : null}{c.waitlist ? <div className="text-xs text-sky-700">候補 {c.waitlist}</div> : null}</td>
+                    <td className="td whitespace-nowrap text-sm"><b>{c.confirmed}</b>{o.manpower ? ` / ${o.manpower}` : ''}{c.pending ? <div className="text-xs text-amber-700">待批 {c.pending}</div> : null}{c.waitlist ? <div className="text-xs text-sky-700">後備 {c.waitlist}</div> : null}</td>
                     <td className="td whitespace-nowrap text-xs">{fmtDT(o.deadline)}</td>
                     <td className="td"><Badge cls={OP_STATUS[o.status]?.cls}>{OP_STATUS[o.status]?.zh}</Badge></td>
                   </tr>

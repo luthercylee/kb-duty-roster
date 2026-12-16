@@ -33,7 +33,7 @@ export function createDemoBackend() {
   };
   const ops = [
     { ...base, title: '尖沙咀海濱煙花匯演人群管理', type: '人群管理 Crowd Management', date: addDays(5), muster_time: '17:00', dismiss_time: '23:30',
-      assembly_point: '尖沙咀民安隊集合點', location: '尖沙咀海濱長廊', map_url: '', manpower: '12', shifts: '全更 Full,上半更 1st Half,下半更 2nd Half',
+      assembly_point: '尖沙咀民安隊集合點', location: '尖沙咀海濱長廊', map_url: '', manpower: '12', q_kb1_main: '3', q_kb1_reserve: '1', q_kb2_main: '3', q_kb2_reserve: '1', q_kb3_main: '3', q_kb3_reserve: '1', q_kb4_main: '3', q_kb4_reserve: '1', shifts: '全更 Full,上半更 1st Half,下半更 2nd Half',
       oic: 'DC1/KB', contact: 'DC1/KB 示範管理員', deadline: `${addDays(3)}T23:59` },
     { ...base, title: '颱風當值 Typhoon Standby（八號風球）', type: '颱風/惡劣天氣 Typhoon / Inclement Weather', date: addDays(9), muster_time: '08:00', dismiss_time: '20:00',
       assembly_point: '九龍區總部', location: '九龍區總部', map_url: '', manpower: '6', shifts: '日更 Day', meals: '提供早午晚膳',

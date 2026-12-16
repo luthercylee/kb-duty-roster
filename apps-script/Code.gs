@@ -8,6 +8,7 @@
  */
 
 var TZ = 'Asia/Hong_Kong';
+var QUOTA_PLATOONS = ['KB1', 'KB2', 'KB3', 'KB4'];
 var SESSION_SECONDS = 6 * 60 * 60; // 6 小時
 var MAX_FAILS = 5;
 var LOCK_SECONDS = 15 * 60;
@@ -17,7 +18,8 @@ var SHEETS = {
   Operations: ['id', 'title', 'type', 'date', 'muster_time', 'dismiss_time', 'assembly_point', 'location', 'map_url',
     'dress_code', 'equipment', 'meals', 'rest_area', 'transport', 'parking', 'manpower', 'shifts', 'qualifications',
     'oic', 'contact', 'deadline', 'approval', 'status', 'remarks', 'created_by', 'created_at',
-    'parking_location', 'overnight_allowed', 'overnight_location', 'overnight_from', 'overnight_to'],
+    'parking_location', 'overnight_allowed', 'overnight_location', 'overnight_from', 'overnight_to',
+    'q_kb1_main', 'q_kb1_reserve', 'q_kb2_main', 'q_kb2_reserve', 'q_kb3_main', 'q_kb3_reserve', 'q_kb4_main', 'q_kb4_reserve'],
   Registrations: ['id', 'op_id', 'cas_no', 'name', 'rank', 'title', 'platoon', 'shift', 'meal', 'meal_pref', 'parking',
     'vehicle_no', 'transport', 'remarks', 'status', 'attendance', 'check_in', 'check_out', 'admin_remarks',
     'created_at', 'updated_at', 'park_from', 'park_to', 'overnight'],
@@ -214,14 +216,18 @@ function session_(token) {
 }
 
 /* ---------- 行動 Operations ---------- */
+function emptyCounts_() { return { confirmed: 0, pending: 0, waitlist: 0, total: 0, by_platoon: {} }; }
+
 function counts_(regs) {
   var c = {};
   regs.forEach(function (r) {
     var k = r.op_id;
-    c[k] = c[k] || { confirmed: 0, pending: 0, waitlist: 0, total: 0 };
+    c[k] = c[k] || emptyCounts_();
     if (r.status === 'confirmed' || r.status === 'pending' || r.status === 'waitlist') {
       c[k][r.status]++;
       c[k].total++;
+      var p = c[k].by_platoon[r.platoon] = c[k].by_platoon[r.platoon] || { main: 0, reserve: 0 };
+      if (r.status === 'waitlist') p.reserve++; else p.main++;
     }
   });
   return c;
@@ -229,8 +235,27 @@ function counts_(regs) {
 
 function opOut_(o, c) {
   var r = pick_(o, OP_FIELDS);
-  r.counts = c[o.id] || { confirmed: 0, pending: 0, waitlist: 0, total: 0 };
+  r.counts = c[o.id] || emptyCounts_();
   return r;
+}
+
+/* ---------- 分隊名額 Platoon Quota（正選 Main / 後備 Reserve） ---------- */
+function quotaOf_(op, platoon) {
+  var k = 'q_' + String(platoon || '').toLowerCase();
+  return { main: Number(op[k + '_main'] || 0), reserve: Number(op[k + '_reserve'] || 0) };
+}
+
+function hasQuota_(op) {
+  return QUOTA_PLATOONS.some(function (p) { var q = quotaOf_(op, p); return q.main > 0 || q.reserve > 0; });
+}
+
+// 回傳某分隊已用名額 Used slots of a platoon in an op
+function platoonUsed_(op, regs, platoon) {
+  var rs = regs.filter(function (r) { return r.op_id === op.id && r.platoon === platoon; });
+  return {
+    main: rs.filter(function (r) { return r.status === 'confirmed' || r.status === 'pending'; }).length,
+    reserve: rs.filter(function (r) { return r.status === 'waitlist'; }).length
+  };
 }
 
 function listOperationsForMember_(s) {
@@ -250,6 +275,11 @@ function listOperationsForMember_(s) {
       var x = opOut_(o, c);
       x.my = mine[o.id] || null;
       x.can_register = o.status === 'open' && (!o.deadline || now <= o.deadline);
+      if (hasQuota_(o) && QUOTA_PLATOONS.indexOf(s.platoon) >= 0) {
+        var q = quotaOf_(o, s.platoon), u = platoonUsed_(o, regs, s.platoon);
+        x.my_quota = { platoon: s.platoon, main: q.main, reserve: q.reserve, main_used: u.main, reserve_used: u.reserve };
+        if (!x.my && (!q.main && !q.reserve || (u.main >= q.main && u.reserve >= q.reserve))) x.can_register = false;
+      }
       return x;
     });
 }
@@ -260,7 +290,16 @@ function findOp_(id) {
   return o;
 }
 
-function decideStatus_(op, regs) {
+function decideStatus_(op, regs, platoon) {
+  var mainStatus = op.approval === 'manual' ? 'pending' : 'confirmed';
+  if (hasQuota_(op) && QUOTA_PLATOONS.indexOf(platoon) >= 0) {
+    var q = quotaOf_(op, platoon), u = platoonUsed_(op, regs, platoon);
+    if (!q.main && !q.reserve) throw new Error('此行動未有分配名額予 ' + platoon + ' No quota for your platoon');
+    if (u.main < q.main) return mainStatus;
+    if (u.reserve < q.reserve) return 'waitlist';
+    throw new Error(platoon + ' 正選及後備名額已滿 Platoon quota full');
+  }
+  if (hasQuota_(op)) return mainStatus; // KB0 指揮層不受分隊名額限制 Command element not limited
   if (op.approval === 'manual') return 'pending';
   var cap = Number(op.manpower || 0);
   if (!cap) return 'confirmed';
@@ -287,7 +326,7 @@ function register_(s, req) {
     meal: req.meal ? 'Y' : 'N', meal_pref: str_(req.meal_pref),
     parking: req.parking ? 'Y' : 'N', vehicle_no: str_(req.vehicle_no).toUpperCase(),
     transport: str_(req.transport), remarks: str_(req.remarks).slice(0, 300),
-    status: decideStatus_(op, regs), attendance: '', check_in: '', check_out: '', admin_remarks: '',
+    status: decideStatus_(op, regs, s.platoon), attendance: '', check_in: '', check_out: '', admin_remarks: '',
     created_at: now_(), updated_at: now_(),
     park_from: req.parking ? (str_(req.park_from) || op.muster_time) : '',
     park_to: req.parking ? (str_(req.park_to) || op.dismiss_time) : '',
@@ -299,6 +338,7 @@ function register_(s, req) {
 }
 
 function promoteWaitlist_(op) {
+  if (hasQuota_(op)) return promotePlatoonReserve_(op);
   if (op.approval === 'manual') return;
   var cap = Number(op.manpower || 0);
   if (!cap) return;
@@ -313,6 +353,24 @@ function promoteWaitlist_(op) {
     log_('system', 'promote', op.id + ' ' + r.id);
     used++;
   }
+}
+
+// 分隊模式：同分隊正選有空缺時，按報名先後由後備補上 Promote reserve within the same platoon
+function promotePlatoonReserve_(op) {
+  var regs = readTable_('Registrations').filter(function (r) { return r.op_id === op.id; });
+  var to = op.approval === 'manual' ? 'pending' : 'confirmed';
+  QUOTA_PLATOONS.forEach(function (p) {
+    var q = quotaOf_(op, p), u = platoonUsed_(op, regs, p);
+    var wl = regs.filter(function (r) { return r.platoon === p && r.status === 'waitlist'; })
+      .sort(function (a, b) { return a.created_at.localeCompare(b.created_at); });
+    while (u.main < q.main && wl.length) {
+      var r = wl.shift();
+      r.status = to; r.updated_at = now_();
+      update_('Registrations', r._row, r);
+      log_('system', 'promote', op.id + ' ' + r.id + ' ' + p);
+      u.main++;
+    }
+  });
 }
 
 function withdraw_(s, regId) {
@@ -353,11 +411,22 @@ function adminSaveOperation_(s, op) {
   var cur = op.id ? rows.filter(function (x) { return x.id === op.id; })[0] : null;
   var rec = {};
   OP_FIELDS.forEach(function (k) { rec[k] = str_(op[k]); });
+  OP_FIELDS.filter(function (k) { return k.indexOf('q_') === 0; }).forEach(function (k) {
+    var n = Math.floor(Number(rec[k] || 0));
+    if (!(n >= 0)) throw new Error('名額必須為 0 或正整數 Quota must be a whole number');
+    rec[k] = n ? String(n) : '';
+  });
+  if (hasQuota_(rec)) {
+    var total = 0;
+    QUOTA_PLATOONS.forEach(function (p) { total += quotaOf_(rec, p).main; });
+    rec.manpower = String(total);
+  }
   if (cur) {
     rec.id = cur.id; rec.created_by = cur.created_by; rec.created_at = cur.created_at;
     rec.status = rec.status || cur.status;
     update_('Operations', cur._row, rec);
     log_(s.cas_no, 'updateOperation', rec.id);
+    promoteWaitlist_(rec); // 名額增加時自動由後備補上
   } else {
     rec.id = 'OP' + Utilities.formatDate(new Date(), TZ, 'yyMMdd') + '-' + uuid_().slice(0, 4).toUpperCase();
     rec.status = rec.status || 'open';

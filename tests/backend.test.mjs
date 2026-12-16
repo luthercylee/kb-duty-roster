@@ -41,4 +41,23 @@ const d=ok(g.call({action:'admin.deleteOperation',token:A,op_id:op.id,confirm:'D
 if(store.Registrations.length!==nRegs-d.registrations||store.Operations.some(r=>r[0]===op.id)) throw new Error('delete op failed');
 if(!store.Log.some(r=>r[2]==='deleteOperation')) throw new Error('no log');
 console.log('deleted',d);
+// ---- 分隊名額 Platoon quota ----
+store.Members.push(['11','KB1甲','I','M','KB1','M','11','member','','Y',''],['12','KB1乙','I','M','KB1','M','12','member','','Y',''],['13','KB1丙','I','M','KB1','F','13','member','','Y',''],['21','KB2甲','I','M','KB2','M','21','member','','Y',''],['31','KB3甲','I','M','KB3','M','31','member','','Y','']);
+const tk=(c,p)=>ok(g.call({action:'login',cas_no:c,pin:p}),'login'+c).token;
+const k11=tk('11','11'),k12=tk('12','12'),k13=tk('13','13'),k21=tk('21','21'),k31=tk('31','31');
+const qop=ok(g.call({action:'admin.saveOperation',token:A,op:{title:'Q',date:'2099-03-01',muster_time:'09:00',q_kb1_main:'1',q_kb1_reserve:'1',q_kb2_main:'2',q_kb2_reserve:'0'}}),'save quota');
+if(qop.manpower!=='3') throw new Error('manpower sum '+qop.manpower);
+const a1=ok(g.call({action:'register',token:k11,op_id:qop.id}),'q1'); const a2=ok(g.call({action:'register',token:k12,op_id:qop.id}),'q2');
+if(a1.status!=='confirmed'||a2.status!=='waitlist') throw new Error('quota status '+a1.status+a2.status);
+bad(g.call({action:'register',token:k13,op_id:qop.id}),'KB1 full');
+bad(g.call({action:'register',token:k31,op_id:qop.id}),'KB3 no quota');
+const ml=ok(g.call({action:'listOperations',token:k13}),'ml').find(o=>o.id===qop.id);
+if(ml.can_register!==false||ml.my_quota.main_used!==1) throw new Error('my_quota '+JSON.stringify(ml.my_quota));
+const a3=ok(g.call({action:'register',token:k21,op_id:qop.id}),'kb2'); if(a3.status!=='confirmed') throw new Error('kb2');
+const kb0=ok(g.call({action:'admin.addRegistration',token:A,op_id:qop.id,cas_no:'1'}),'kb0 add');
+ok(g.call({action:'withdraw',token:k11,reg_id:a1.id}),'q withdraw');
+const after=ok(g.call({action:'admin.listRegistrations',token:A,op_id:qop.id}),'q list');
+if(after.find(r=>r.id===a2.id).status!=='confirmed') throw new Error('reserve not promoted');
+const ops=ok(g.call({action:'admin.listOperations',token:A}),'aops').find(o=>o.id===qop.id);
+console.log('by_platoon',JSON.stringify(ops.counts.by_platoon));
 console.log('ALL OK');

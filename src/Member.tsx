@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { call, fmtDate, fmtDT, splitShifts, STATUS_LABEL, OP_STATUS, type Operation, type Registration, type User } from './api';
+import { call, fmtDate, fmtDT, splitShifts, STATUS_LABEL, OP_STATUS, type MyQuota, type Operation, type Registration, type User } from './api';
 import { Badge, Empty, ErrorBox, Info, Modal, Spinner, Tabs } from './ui';
 
 export function OpDetails({ op }: { op: Partial<Operation> }) {
@@ -127,6 +127,16 @@ function RegisterForm({ op, onDone }: { op: Operation; onDone: (r: Registration)
   );
 }
 
+function QuotaLine({ q }: { q: MyQuota }) {
+  if (!q.main && !q.reserve) return <span className="text-slate-500">未有分配名額予 {q.platoon}</span>;
+  return (
+    <span data-testid="text-my-quota">
+      {q.platoon} 正選尚餘 <b className="text-slate-800">{Math.max(0, q.main - q.main_used)}</b> / {q.main}
+      {q.reserve ? <> · 後備尚餘 <b className="text-slate-800">{Math.max(0, q.reserve - q.reserve_used)}</b> / {q.reserve}</> : null}
+    </span>
+  );
+}
+
 function OpCard({ op, onOpen }: { op: Operation; onOpen: () => void }) {
   const c = op.counts!;
   const cap = Number(op.manpower || 0);
@@ -145,8 +155,8 @@ function OpCard({ op, onOpen }: { op: Operation; onOpen: () => void }) {
         <span>{op.muster_time}–{op.dismiss_time}</span>
         <span className="col-span-2 truncate">地點 {op.assembly_point || op.location}</span>
       </div>
-      <div className="mt-3 flex items-center justify-between text-xs text-slate-500">
-        <span>{cap ? <>名額 <b className="text-slate-800">{left}</b> / {cap}{c.waitlist ? `（候補 ${c.waitlist}）` : ''}</> : `已報名 ${c.total}`}</span>
+      <div className="mt-3 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-xs text-slate-500">
+        <span>{op.my_quota ? <QuotaLine q={op.my_quota} /> : cap ? <>名額 <b className="text-slate-800">{left}</b> / {cap}{c.waitlist ? `（後備 ${c.waitlist}）` : ''}</> : `已報名 ${c.total}`}</span>
         {op.deadline && <span>截止 {fmtDT(op.deadline)}</span>}
       </div>
     </button>
@@ -178,7 +188,7 @@ function OpsList({ onChanged }: { onChanged: () => void }) {
               <p className="text-sm text-slate-600">確認編號 Confirmation No.</p>
               <p className="font-mono text-2xl font-bold tracking-wider text-ember-700" data-testid="text-confirmation">{done.id}</p>
               <Badge cls={STATUS_LABEL[done.status].cls}>{STATUS_LABEL[done.status].zh} {STATUS_LABEL[done.status].en}</Badge>
-              {done.status === 'waitlist' && <p className="text-xs text-slate-500">名額已滿，有人退出時會自動補上。</p>}
+              {done.status === 'waitlist' && <p className="text-xs text-slate-500">正選名額已滿，你已列入後備。同分隊正選有人退出時，會按報名先後自動補上。</p>}
               {done.status === 'pending' && <p className="text-xs text-slate-500">此行動需要 PC 批核，請留意「我的報更」狀態。</p>}
               <button className="btn-primary w-full" onClick={close} data-testid="button-done">完成</button>
             </div>
@@ -194,7 +204,11 @@ function OpsList({ onChanged }: { onChanged: () => void }) {
               ) : sel.can_register ? (
                 <button className="btn-accent w-full py-2.5" onClick={() => setMode('form')} data-testid="button-register">報名此行動 Register</button>
               ) : (
-                <div className="rounded-md bg-slate-100 p-3 text-center text-sm text-slate-600">此行動已截止報名 Closed</div>
+                <div className="rounded-md bg-slate-100 p-3 text-center text-sm text-slate-600">
+                  {sel.my_quota && sel.status === 'open' && (!sel.deadline || new Date() <= new Date(sel.deadline))
+                    ? (!sel.my_quota.main && !sel.my_quota.reserve ? `此行動未有分配名額予 ${sel.my_quota.platoon} No quota for your platoon` : `${sel.my_quota.platoon} 正選及後備名額已滿 Platoon quota full`)
+                    : '此行動已截止報名 Closed'}
+                </div>
               )}
             </div>
           )}
