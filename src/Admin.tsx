@@ -12,7 +12,7 @@ const EMPTY_OP: Partial<Operation> = {
   shifts: '', qualifications: '', oic: '', contact: '', deadline: '', approval: 'auto', status: 'open', remarks: '',
   parking_location: '民安隊總部 CAS HQ', overnight_allowed: 'N', overnight_location: '', overnight_from: '', overnight_to: '',
   q_kb1_main: '', q_kb1_reserve: '', q_kb2_main: '', q_kb2_reserve: '', q_kb3_main: '', q_kb3_reserve: '', q_kb4_main: '', q_kb4_reserve: '', reserve_order: 'KB1>KB2>KB3>KB4',
-  op_start: '', deputy: '', uniform: '', dress_extras: '', meal_mode: '', transport_mode: '', pickup_point: '', pickup_time: '', vehicles: '',
+  op_start: '', deputy: '', uniform: '', dress_extras: '', meal_mode: '', transport_mode: '', pickup_point: '', pickup_time: '', vehicles: '', stand_down: '',
 };
 
 /** 後備次序 Reserve priority editor */
@@ -124,6 +124,10 @@ function OpForm({ initial, onSaved }: { initial: Partial<Operation>; onSaved: (o
       <F label="集合時間 Muster Time *">{inp('muster_time', { type: 'time' })}</F>
       <F label="行動開始 Operation Start">{inp('op_start', { type: 'time' })}</F>
       <F label="行動結束／解散 End / Dismissal">{inp('dismiss_time', { type: 'time' })}</F>
+      <label className="flex items-center gap-2 text-sm sm:col-span-2">
+        <input type="checkbox" checked={f.stand_down === 'Y'} onChange={(e) => setF((p) => ({ ...p, stand_down: e.target.checked ? 'Y' : '' }))} data-testid="checkbox-stand-down" />
+        或直到 Stand Down（結束時間視乎行動情況）
+      </label>
 
       <H t="2. 地 Location" />
       <F label="集合地點 Assembly Point">{inp('assembly_point')}</F>
@@ -163,7 +167,7 @@ function OpForm({ initial, onSaved }: { initial: Partial<Operation>; onSaved: (o
           })}
         </div>
       </div>
-      <F label="其他裝備／備註 Other Items" span>{area('dress_code', '例：雨具、電筒、水樽')}</F>
+      <F label="其他裝備／備註 Other Items" span>{area('dress_code', '例：雨具、電筒（以「、」分隔）')}</F>
 
       <H t="5. 食 Meals" />
       <F label="膳食安排 Meal Arrangement">
@@ -296,7 +300,7 @@ function RegRow({ r, onSaved, canEdit, canDelete }: { r: Registration; onSaved: 
 
 function WhatsAppPanel({ op, regs, onClose }: { op: Operation; regs: Registration[]; onClose: () => void }) {
   const [kind, setKind] = useState<'recruit' | 'roster' | 'reminder'>(op.finalized_at ? 'roster' : 'recruit');
-  const text = kind === 'recruit' ? waRecruit(op) : kind === 'roster' ? waRoster(op, regs) : waReminder(op);
+  const text = kind === 'recruit' ? waRecruit(op) : kind === 'roster' ? waRoster(op, regs) : waReminder(op, regs);
   const [copied, setCopied] = useState(false);
   const copy = async () => {
     try { await navigator.clipboard.writeText(text); } catch { const t = document.getElementById('wa-text') as HTMLTextAreaElement; t.select(); document.execCommand('copy'); }

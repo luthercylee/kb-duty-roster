@@ -20,7 +20,7 @@ var SHEETS = {
     'oic', 'contact', 'deadline', 'approval', 'status', 'remarks', 'created_by', 'created_at',
     'parking_location', 'overnight_allowed', 'overnight_location', 'overnight_from', 'overnight_to',
     'q_kb1_main', 'q_kb1_reserve', 'q_kb2_main', 'q_kb2_reserve', 'q_kb3_main', 'q_kb3_reserve', 'q_kb4_main', 'q_kb4_reserve', 'reserve_order', 'finalized_at', 'finalized_by',
-    'op_start', 'deputy', 'uniform', 'dress_extras', 'meal_mode', 'transport_mode', 'pickup_point', 'pickup_time', 'vehicles'],
+    'op_start', 'deputy', 'uniform', 'dress_extras', 'meal_mode', 'transport_mode', 'pickup_point', 'pickup_time', 'vehicles', 'stand_down'],
   Registrations: ['id', 'op_id', 'cas_no', 'name', 'rank', 'title', 'platoon', 'shift', 'meal', 'meal_pref', 'parking',
     'vehicle_no', 'transport', 'remarks', 'status', 'attendance', 'check_in', 'check_out', 'admin_remarks',
     'created_at', 'updated_at', 'park_from', 'park_to', 'overnight'],
