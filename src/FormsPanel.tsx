@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
-import { call, fmtDate, OVN_STATUS, PARK_STATUS, type Operation, type Registration } from './api';
-import { loadOfficer, mailto, makeOvernight, makeParking, overnightPeriod, overnightRegs, parkingRegs, parkingWarnings, saveOfficer, workingDaysBefore, hhmm, type Officer } from './forms';
+import { call, OVN_STATUS, PARK_STATUS, type Operation, type Registration } from './api';
+import { loadOfficer, makeOvernight, makeParking, overnightPeriod, overnightRegs, parkingRegs, parkingWarnings, saveOfficer, workingDaysBefore, hhmm, type Officer } from './forms';
 import { ErrorBox, Modal, Tabs } from './ui';
 
 function OfficerBox({ o, set, kind }: { o: Officer; set: (o: Officer) => void; kind: 'park' | 'ovn' }) {
@@ -51,10 +51,6 @@ export default function FormsPanel({ op, regs, onClose, onSaved }: { op: Operati
     onSaved();
   });
   const per = overnightPeriod(op);
-  const parkMail = mailto(`臨時泊車證申請 - ${op.title} (${fmtDate(op.date)}) - 九龍區B中隊`,
-    `助理文書主任(總務5)：\n\n夾附九龍區B中隊「${op.title}」（${fmtDate(op.date)}）臨時泊車證申請表共 ${toSubmit.length} 份，敬請批核。\n\n${toSubmit.map((r, i) => `${i + 1}. ${r.name}（${r.cas_no}）${r.vehicle_no} ${hhmm(r.park_from)}-${hhmm(r.park_to)}`).join('\n')}\n\n${o.name}\n${o.post}\n${o.phone}`);
-  const ovMail = mailto(`夜間逗留申請 - ${op.title} (${fmtDate(op.date)}) - 九龍區B中隊`,
-    `助理文書主任(總務5)：\n\n夾附九龍區B中隊「${op.title}」夜間逗留申請表，逗留日期 ${per.date}，時段 ${per.period}，共 ${ov.length} 人，敬請安排。\n\n${o.name}\n${o.post}\n${o.phone}`);
   return (
     <Modal title="泊車／夜間逗留申請 Parking & Overnight" onClose={onClose} wide>
       <div className="space-y-3 text-sm">
@@ -87,10 +83,9 @@ export default function FormsPanel({ op, regs, onClose, onSaved }: { op: Operati
                 </table>
               </div>
             )}
-            <p className="text-xs text-slate-500">每位申請人一份 Annex C（多於一份會打包成 ZIP）。甲部「申請人簽署」及乙部「長官簽署」須親筆簽署後，於停泊日期前最少 3 個工作天（不多於一個月）電郵至 aco-go5@cas.gov.hk 或傳真 2576 3021。四級或以上長官可自行簽署乙部。</p>
+            <p className="text-xs text-slate-500">每位申請人一份 Annex C（多於一份會打包成 ZIP）。甲部「申請人簽署」及乙部「長官簽署」須親筆簽署後，由長官自行於停泊日期前最少 3 個工作天（不多於一個月）電郵至 aco-go5@cas.gov.hk 或傳真 2576 3021。四級或以上長官可自行簽署乙部。</p>
             <div className="flex flex-wrap gap-2">
               <button className="btn-primary flex-1" disabled={!toSubmit.length || busy === 'gen'} onClick={genPark} data-testid="button-gen-parking">{busy === 'gen' ? '生成中…' : `生成泊車申請表 Word（${toSubmit.length}）`}</button>
-              <a className={`btn-outline flex-1 text-center ${!toSubmit.length ? 'pointer-events-none opacity-50' : ''}`} href={parkMail} data-testid="link-mail-parking">電郵草稿 Email Draft</a>
             </div>
           </>
         ) : (
@@ -120,7 +115,6 @@ export default function FormsPanel({ op, regs, onClose, onSaved }: { op: Operati
             <p className="text-xs text-slate-500">總部 2300–0700 關閉。表格由高級行動及訓練主任核准後交總務室；逗留人士須在大堂「夜間逗留登記冊」登記。</p>
             <div className="flex flex-wrap gap-2">
               <button className="btn-primary flex-1" disabled={!ov.length || busy === 'gen'} onClick={() => gen(() => makeOvernight(op, ov, o, ovReason))} data-testid="button-gen-overnight">{busy === 'gen' ? '生成中…' : `生成夜間逗留申請表 Word（${ov.length} 人）`}</button>
-              <a className={`btn-outline flex-1 text-center ${!ov.length ? 'pointer-events-none opacity-50' : ''}`} href={ovMail} data-testid="link-mail-overnight">電郵草稿 Email Draft</a>
             </div>
           </>
         )}

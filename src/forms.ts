@@ -117,6 +117,3 @@ export async function makeOvernight(op: Operation, regs: Registration[], o: Offi
   await saveFiles(files, `夜間逗留申請_${op.date}_${op.id}.zip`);
 }
 
-export function mailto(subject: string, body: string) {
-  return `mailto:${GO5_EMAIL}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
-}
