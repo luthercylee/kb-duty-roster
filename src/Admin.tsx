@@ -200,9 +200,9 @@ function AddReg({ op, onAdded }: { op: Operation; onAdded: () => void }) {
 
 function RegRow({ r, onSaved, canEdit, canDelete }: { r: Registration; onSaved: () => void; canEdit: boolean; canDelete: boolean }) {
   const [del, setDel] = useState(false);
-  const [p, setP] = useState({ status: r.status, attendance: r.attendance, check_in: r.check_in, check_out: r.check_out, admin_remarks: r.admin_remarks });
+  const [p, setP] = useState({ status: r.status, attendance: r.attendance, admin_remarks: r.admin_remarks });
   const [state, setState] = useState<'' | 'saving' | 'saved' | string>('');
-  const dirty = p.status !== r.status || p.attendance !== r.attendance || p.check_in !== r.check_in || p.check_out !== r.check_out || p.admin_remarks !== r.admin_remarks;
+  const dirty = p.status !== r.status || p.attendance !== r.attendance || p.admin_remarks !== r.admin_remarks;
   const save = async () => {
     setState('saving');
     try { await call('admin.updateRegistration', { reg_id: r.id, patch: p }); setState('saved'); onSaved(); }
@@ -228,8 +228,6 @@ function RegRow({ r, onSaved, canEdit, canDelete }: { r: Registration; onSaved: 
           <option value="">—</option><option value="present">出席</option><option value="absent">缺席</option>
         </select>
       </td>
-      <td className="td"><input type="time" className="input !w-28 py-1" value={p.check_in} disabled={!canEdit} onChange={(e) => setP({ ...p, check_in: e.target.value })} /></td>
-      <td className="td"><input type="time" className="input !w-28 py-1" value={p.check_out} disabled={!canEdit} onChange={(e) => setP({ ...p, check_out: e.target.value })} /></td>
       <td className="td"><input className="input !w-36 py-1" value={p.admin_remarks} disabled={!canEdit} onChange={(e) => setP({ ...p, admin_remarks: e.target.value })} /></td>
       <td className="td whitespace-nowrap">
         {canEdit && <button className="btn-primary px-2.5 py-1" disabled={!dirty || state === 'saving'} onClick={save} data-testid={`button-save-reg-${r.id}`}>{state === 'saving' ? '…' : '儲存'}</button>}
@@ -329,7 +327,7 @@ function OpManage({ op, user, onBack, onEdit, onChanged }: { op: Operation; user
       {!regs ? <Spinner /> : list.length === 0 ? <Empty title="沒有報名紀錄" /> : (
         <div className="card overflow-x-auto">
           <table className="w-full border-collapse">
-            <thead><tr>{['分隊', '職級', 'CAS No.', '姓名', '更次', '膳食', '泊車/交通', '備註', '狀態', '出席', '簽到', '簽退', '後台備註', ''].map((h) => <th key={h} className="th">{h}</th>)}</tr></thead>
+            <thead><tr>{['分隊', '職級', 'CAS No.', '姓名', '更次', '膳食', '泊車/交通', '備註', '狀態', '出席', '後台備註', ''].map((h) => <th key={h} className="th">{h}</th>)}</tr></thead>
             <tbody>{list.map((r) => <RegRow key={r.id + r.updated_at} r={r} onSaved={load} canEdit canDelete={isAdmin} />)}</tbody>
           </table>
         </div>

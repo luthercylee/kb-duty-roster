@@ -10,8 +10,8 @@ const sortReg = (a: Registration, b: Registration) => a.platoon.localeCompare(b.
 export function nominalRollRows(_op: Partial<Operation>, regs: Registration[]): Cell[][] {
   const list = regs.filter((r) => r.status === 'confirmed').sort(sortReg);
   return [
-    ['序號 No.', '分隊 Platoon', '職級 Rank', 'CAS No.', '職位 Title', '姓名 Name', '更次 Shift', '膳食 Meal', '車牌 Vehicle', '交通 Transport', '簽到 In', '簽退 Out', '簽名 Signature'],
-    ...list.map((r, i) => [i + 1, r.platoon, r.rank, r.cas_no, r.title, r.name, r.shift, r.meal === 'Y' ? r.meal_pref || 'Y' : '', r.parking === 'Y' ? r.vehicle_no : '', r.transport, r.check_in, r.check_out, '']),
+    ['序號 No.', '分隊 Platoon', '職級 Rank', 'CAS No.', '職位 Title', '姓名 Name', '更次 Shift', '膳食 Meal', '車牌 Vehicle', '交通 Transport', '簽名 Signature'],
+    ...list.map((r, i) => [i + 1, r.platoon, r.rank, r.cas_no, r.title, r.name, r.shift, r.meal === 'Y' ? r.meal_pref || 'Y' : '', r.parking === 'Y' ? r.vehicle_no : '', r.transport, '']),
   ];
 }
 
@@ -70,7 +70,7 @@ function useReport(d: Data, type: string, opId: string) {
         title: '個人行動時數 Operational Service Hours', sub: '', rows: [
           ['分隊 Platoon', '職級 Rank', 'CAS No.', '職位 Title', '姓名 Name', '出席次數 Duties', '行動時數 Hours', '缺席 Absent', '退出 Withdrawn'],
           ...list.map((x) => [x.m.platoon || '', x.m.rank || '', x.m.cas_no || '', x.m.title || '', x.m.name || '', x.n, Math.round(x.h * 10) / 10, x.ab, x.wd]),
-        ], note: '時數以簽到／簽退時間計算；未有簽到紀錄但標示出席者，以集合至解散時間計算。',
+        ], note: '時數以標示「出席」者的集合至解散時間計算。',
       };
     }
     // absence

@@ -109,12 +109,9 @@ export const fmtDT = (s: string) => (s ? s.replace('T', ' ') : '');
 
 export function hoursOf(op: Partial<Operation> | undefined, r: Registration) {
   const toMin = (t: string) => { const m = /^(\d{1,2}):(\d{2})/.exec(t || ''); return m ? +m[1] * 60 + +m[2] : null; };
-  let a = toMin(r.check_in), b = toMin(r.check_out);
-  if (a === null || b === null) {
-    if (r.attendance !== 'present') return 0;
-    a = toMin(op?.muster_time || ''); b = toMin(op?.dismiss_time || '');
-    if (a === null || b === null) return 0;
-  }
+  if (r.attendance !== 'present') return 0;
+  const a = toMin(op?.muster_time || ''), b = toMin(op?.dismiss_time || '');
+  if (a === null || b === null) return 0;
   let d = b - a;
   if (d < 0) d += 24 * 60;
   return Math.round((d / 60) * 10) / 10;
