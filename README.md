@@ -1,0 +1,73 @@
+# 九龍B中隊 行動報更系統 KB Operational Duty Roster
+
+民安隊九龍區域B中隊（CAS Kowloon Region B Company）行動報更系統，只處理行動報更，不包括訓練及 UA。
+
+- 前台 Front-end：隊員以 CAS No. 加手提電話尾 2 位登入，可報名行動、查看衣食住行安排、退出報名。
+- 後台 Back-end：管理員或 PC 建立行動、管理報名、批核、記錄出席，以及匯出報表。
+- 報表 Reports：行動人手表 Nominal Roll、膳食及泊車統計、分隊出勤統計、個人行動時數、缺席及退出紀錄。匯出 Excel，或列印 / 儲存 PDF。
+
+## 架構 Architecture
+
+| 部分 | 技術 |
+|---|---|
+| 前台網頁 | React + Vite，由 GitHub Pages 託管（`.github/workflows/pages.yml`） |
+| 後台 API | Google Apps Script Web App（`apps-script/Code.gs`） |
+| 資料庫 | Google Sheet：`Members`、`Operations`、`Registrations`、`Log` 四個工作表 |
+
+未設定 `VITE_API_URL` 時，網頁會以**示範模式 Demo** 運行。示範模式使用虛構資料，在瀏覽器內執行同一套後台邏輯。
+
+> 本 repo 不含任何真實隊員資料。隊員名單及密碼只存放在管理員的 Google Sheet。
+
+## 設定步驟 Setup
+
+### 1. 建立 Google Sheet
+
+1. 在 Google Drive 建立新的 Google Sheet，命名為「KB Duty Roster DB」。
+2. 按「擴充功能 Extensions」→「Apps Script」。
+3. 刪除預設程式碼，貼上 `apps-script/Code.gs` 的全部內容，然後儲存。
+4. 在「專案設定 Project Settings」把時區設為 `(GMT+08:00) Hong Kong`。
+5. 在上方函數選單選擇 `setup`，按「執行 Run」，並授權。完成後 Sheet 會出現 4 個工作表。
+
+### 2. 輸入隊員名單
+
+1. 打開 `KB_Members_Import.xlsx`（由管理員另行提供，不在此 repo 內）。
+2. 在 `pin` 欄填入每位隊員手提電話尾 2 位。
+3. 複製第 2 行以下的資料，貼到 Sheet 的 `Members` 工作表（由 A2 開始）。
+4. 管理員設定：
+   - 中隊管理員：在自己那一行把 `role` 設為 `admin`，並在 `admin_password` 填入最少 8 個字元的後台密碼。
+   - 分隊主管：`role` 設為 `pc`，同樣要設定 `admin_password`。PC 可管理報名、出席及報表，但不可建立行動或匯入名單。
+5. `active` 填 `N` 即停用該隊員。
+
+### 3. 發佈 Apps Script Web App
+
+1. 在 Apps Script 按「部署 Deploy」→「新增部署作業 New deployment」→ 類型選「網頁應用程式 Web app」。
+2. 「執行身分 Execute as」選「我 Me」。
+3. 「誰可以存取 Who has access」選「所有人 Anyone」。
+4. 部署後，複製以 `/exec` 結尾的網址。
+
+### 4. 連接前台
+
+1. 在 GitHub repo 按 Settings → Secrets and variables → Actions → **Variables**。
+2. 新增變數 `VITE_API_URL`，內容是上一步複製的網址。
+3. 到 Actions 重新執行「Deploy to GitHub Pages」。完成後，網頁會連接真實資料庫。
+
+### 更新後台程式
+
+修改 `Code.gs` 後，在 Apps Script 按「部署」→「管理部署作業」→ 編輯 → 版本選「新版本」。用這個方法，網址會保持不變。
+
+## 保安說明 Security
+
+- 2 位數字密碼只有 100 個組合，所以系統設有防護：同一 CAS No. 連續錯 5 次，會鎖定 15 分鐘。
+- 隊員登入後只能看到行動資料及自己的報名紀錄，看不到其他隊員的個人資料。
+- 後台登入需要獨立密碼，最少 8 個字元。
+- 登入有效期為 6 小時。所有報名及修改都記錄在 `Log` 工作表。
+- Google Sheet 只應分享給中隊管理員，以符合《個人資料（私隱）條例》PDPO。
+
+## 本機開發 Development
+
+```bash
+npm ci
+npm run dev     # 示範模式
+npm test        # 測試後台邏輯
+VITE_API_URL=https://script.google.com/macros/s/xxx/exec npm run dev   # 連接真實後台
+```

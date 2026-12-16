@@ -1,0 +1,44 @@
+// 示範模式 Demo mode：未設定 Apps Script URL 時，在瀏覽器內以虛構資料運行同一套後台邏輯。
+import code from '../../apps-script/Code.gs?raw';
+import { loadGas } from './gasShim.js';
+
+const H = {
+  Members: ['cas_no', 'name', 'rank', 'title', 'platoon', 'gender', 'pin', 'role', 'admin_password', 'active', 'qualifications'],
+};
+
+function addDays(n: number) {
+  const d = new Date(Date.now() + 8 * 3600e3 + n * 86400e3);
+  return d.toISOString().slice(0, 10);
+}
+
+export function createDemoBackend() {
+  const store: Record<string, string[][]> = {};
+  const gas = loadGas(code, store);
+  gas.setup();
+  const fake: string[][] = [
+    ['90000', '示範管理員', 'V', 'DC1/KB', 'KB0', 'M', '00', 'admin', 'demo-admin', 'Y', ''],
+    ['90101', '陳大文', 'IV', 'PC-1', 'KB1', 'M', '11', 'pc', 'demo-pc-01', 'Y', 'First Aid'],
+    ['90102', '李小玲', 'II', 'DSL1-11', 'KB1', 'F', '12', 'member', '', 'Y', ''],
+    ['90201', '張志強', 'SIII', 'SSL-2', 'KB2', 'M', '21', 'member', '', 'Y', 'Chain Saw'],
+    ['90202', '黃美儀', 'I', 'M-21', 'KB2', 'F', '22', 'member', '', 'Y', ''],
+    ['90301', '何家明', 'III', 'SL-31', 'KB3', 'M', '31', 'member', '', 'Y', 'Flood Rescue'],
+    ['90401', '周慧敏', 'II', 'DSL1-41', 'KB4', 'F', '41', 'member', '', 'Y', 'First Aid'],
+  ];
+  store.Members = [H.Members, ...fake];
+  const admin = gas.call({ action: 'adminLogin', cas_no: '90000', password: 'demo-admin' }).data.token;
+  const base = {
+    dress_code: 'Working Dress 工作服、反光背心 Reflective Vest', equipment: '水樽、雨具、電筒',
+    meals: '提供飯盒 Meal box（19:00）', rest_area: '集合點旁休息區', transport: '自行前往集合點',
+    parking: '可申請臨時泊車 Temporary Parking（名額有限）', qualifications: '', approval: 'auto', status: 'open', remarks: '',
+  };
+  const ops = [
+    { ...base, title: '尖沙咀海濱煙花匯演人群管理', type: '人群管理 Crowd Management', date: addDays(5), muster_time: '17:00', dismiss_time: '23:30',
+      assembly_point: '尖沙咀民安隊集合點', location: '尖沙咀海濱長廊', map_url: '', manpower: '12', shifts: '全更 Full,上半更 1st Half,下半更 2nd Half',
+      oic: 'DC1/KB', contact: 'DC1/KB 示範管理員', deadline: `${addDays(3)}T23:59` },
+    { ...base, title: '颱風當值 Typhoon Standby（八號風球）', type: '颱風/惡劣天氣 Typhoon / Inclement Weather', date: addDays(9), muster_time: '08:00', dismiss_time: '20:00',
+      assembly_point: '九龍區總部', location: '九龍區總部', map_url: '', manpower: '6', shifts: '日更 Day', meals: '提供早午晚膳',
+      rest_area: '總部休息室（可過夜）', oic: 'PC-1', contact: 'PC-1 陳大文', deadline: `${addDays(8)}T18:00`, approval: 'manual' },
+  ];
+  ops.forEach((op) => gas.call({ action: 'admin.saveOperation', token: admin, op }));
+  return gas;
+}

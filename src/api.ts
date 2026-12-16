@@ -1,0 +1,110 @@
+import { createDemoBackend } from './backend/demo';
+
+// Apps Script Web App URL（於 GitHub repo Settings > Variables 設定 VITE_API_URL，或直接填入）
+export const API_URL: string = (import.meta.env.VITE_API_URL as string | undefined)?.trim() || '';
+export const DEMO = !API_URL;
+
+export type Role = 'member' | 'pc' | 'admin';
+export interface User {
+  cas_no: string; name: string; rank: string; title: string; platoon: string; gender: string;
+  role: Role; admin: boolean; qualifications: string;
+}
+export interface Counts { confirmed: number; pending: number; waitlist: number; total: number }
+export interface Operation {
+  id: string; title: string; type: string; date: string; muster_time: string; dismiss_time: string;
+  assembly_point: string; location: string; map_url: string; dress_code: string; equipment: string;
+  meals: string; rest_area: string; transport: string; parking: string; manpower: string; shifts: string;
+  qualifications: string; oic: string; contact: string; deadline: string; approval: string; status: string;
+  remarks: string; created_by?: string; created_at?: string;
+  counts?: Counts; my?: Registration | null; can_register?: boolean;
+}
+export interface Registration {
+  id: string; op_id: string; cas_no: string; name: string; rank: string; title: string; platoon: string;
+  shift: string; meal: string; meal_pref: string; parking: string; vehicle_no: string; transport: string;
+  remarks: string; status: string; attendance: string; check_in: string; check_out: string;
+  admin_remarks: string; created_at: string; updated_at: string;
+  op?: Partial<Operation>;
+}
+export interface Member {
+  cas_no: string; name: string; rank: string; title: string; platoon: string; gender: string;
+  role: string; active: string; qualifications: string; has_pin: boolean;
+}
+
+let demo: ReturnType<typeof createDemoBackend> | null = null;
+let token = '';
+export const setToken = (t: string) => { token = t; };
+
+export async function call<T = unknown>(action: string, payload: Record<string, unknown> = {}): Promise<T> {
+  const body = { action, token, ...payload };
+  let res: { ok: boolean; data?: T; error?: string };
+  if (DEMO) {
+    demo ??= createDemoBackend();
+    await new Promise((r) => setTimeout(r, 150));
+    res = demo.call(body);
+  } else {
+    let r: Response;
+    try {
+      r = await fetch(API_URL, {
+        method: 'POST',
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        body: JSON.stringify(body),
+        redirect: 'follow',
+      });
+    } catch {
+      throw new Error('未能連接伺服器，請檢查網絡 Network error');
+    }
+    res = await r.json();
+  }
+  if (!res.ok) throw new Error(res.error || '發生錯誤 Error');
+  return res.data as T;
+}
+
+export const OP_TYPES = [
+  '人群管理 Crowd Management',
+  '颱風/惡劣天氣 Typhoon / Inclement Weather',
+  '山火/山嶺搜索 Hill Fire / Mountain Search',
+  '水災救援 Flood Rescue',
+  '緊急召集 Emergency Call-out',
+  '其他行動支援 Other Operational Support',
+];
+
+export const STATUS_LABEL: Record<string, { zh: string; en: string; cls: string }> = {
+  confirmed: { zh: '已確認', en: 'Confirmed', cls: 'bg-emerald-50 text-emerald-700 ring-emerald-200' },
+  pending: { zh: '待批核', en: 'Pending', cls: 'bg-amber-50 text-amber-800 ring-amber-200' },
+  waitlist: { zh: '候補', en: 'Waitlist', cls: 'bg-sky-50 text-sky-700 ring-sky-200' },
+  withdrawn: { zh: '已退出', en: 'Withdrawn', cls: 'bg-slate-100 text-slate-600 ring-slate-200' },
+  rejected: { zh: '不獲安排', en: 'Rejected', cls: 'bg-red-50 text-red-700 ring-red-200' },
+};
+
+export const OP_STATUS: Record<string, { zh: string; cls: string }> = {
+  open: { zh: '接受報名 Open', cls: 'bg-emerald-50 text-emerald-700 ring-emerald-200' },
+  closed: { zh: '截止報名 Closed', cls: 'bg-amber-50 text-amber-800 ring-amber-200' },
+  completed: { zh: '已完成 Completed', cls: 'bg-slate-100 text-slate-600 ring-slate-200' },
+  cancelled: { zh: '已取消 Cancelled', cls: 'bg-red-50 text-red-700 ring-red-200' },
+};
+
+export const PLATOONS = ['KB0', 'KB1', 'KB2', 'KB3', 'KB4'];
+
+export const splitShifts = (s: string) => (s || '').split(/[,，\n]/).map((x) => x.trim()).filter(Boolean);
+
+const WEEK = ['日', '一', '二', '三', '四', '五', '六'];
+export function fmtDate(d: string) {
+  if (!d) return '';
+  const dt = new Date(d.slice(0, 10) + 'T00:00:00');
+  if (isNaN(dt.getTime())) return d;
+  return `${d.slice(0, 10)}（${WEEK[dt.getDay()]}）`;
+}
+export const fmtDT = (s: string) => (s ? s.replace('T', ' ') : '');
+
+export function hoursOf(op: Partial<Operation> | undefined, r: Registration) {
+  const toMin = (t: string) => { const m = /^(\d{1,2}):(\d{2})/.exec(t || ''); return m ? +m[1] * 60 + +m[2] : null; };
+  let a = toMin(r.check_in), b = toMin(r.check_out);
+  if (a === null || b === null) {
+    if (r.attendance !== 'present') return 0;
+    a = toMin(op?.muster_time || ''); b = toMin(op?.dismiss_time || '');
+    if (a === null || b === null) return 0;
+  }
+  let d = b - a;
+  if (d < 0) d += 24 * 60;
+  return Math.round((d / 60) * 10) / 10;
+}

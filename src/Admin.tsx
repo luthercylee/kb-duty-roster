@@ -1,0 +1,348 @@
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import * as XLSX from 'xlsx';
+import { call, fmtDate, fmtDT, OP_STATUS, OP_TYPES, PLATOONS, splitShifts, STATUS_LABEL, type Member, type Operation, type Registration, type User } from './api';
+import { OpDetails } from './Member';
+import Reports, { nominalRollRows } from './Reports';
+import { Badge, Empty, ErrorBox, Modal, Spinner, Tabs, exportXlsx } from './ui';
+
+const EMPTY_OP: Partial<Operation> = {
+  title: '', type: OP_TYPES[0], date: '', muster_time: '', dismiss_time: '', assembly_point: '', location: '', map_url: '',
+  dress_code: 'Working Dress 工作服', equipment: '', meals: '', rest_area: '', transport: '', parking: '', manpower: '',
+  shifts: '', qualifications: '', oic: '', contact: '', deadline: '', approval: 'auto', status: 'open', remarks: '',
+};
+
+function F({ label, children, span }: { label: string; children: React.ReactNode; span?: boolean }) {
+  return <label className={`block ${span ? 'sm:col-span-2' : ''}`}><span className="label">{label}</span>{children}</label>;
+}
+
+function OpForm({ initial, onSaved }: { initial: Partial<Operation>; onSaved: (op: Operation) => void }) {
+  const [f, setF] = useState<Partial<Operation>>({ ...EMPTY_OP, ...initial });
+  const [err, setErr] = useState('');
+  const [busy, setBusy] = useState(false);
+  const inp = (k: keyof Operation, props: React.InputHTMLAttributes<HTMLInputElement> = {}) => (
+    <input className="input" value={(f[k] as string) || ''} onChange={(e) => setF((p) => ({ ...p, [k]: e.target.value }))} data-testid={`input-op-${k}`} {...props} />
+  );
+  const area = (k: keyof Operation, ph = '') => (
+    <textarea rows={2} className="input" placeholder={ph} value={(f[k] as string) || ''} onChange={(e) => setF((p) => ({ ...p, [k]: e.target.value }))} data-testid={`input-op-${k}`} />
+  );
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault(); setErr('');
+    if (!f.title || !f.date || !f.muster_time) return setErr('請填寫行動名稱、日期及集合時間');
+    setBusy(true);
+    try { onSaved(await call<Operation>('admin.saveOperation', { op: f })); }
+    catch (x) { setErr((x as Error).message); }
+    finally { setBusy(false); }
+  };
+  const H = ({ t }: { t: string }) => <h3 className="border-b border-slate-200 pb-1 text-sm font-semibold text-navy-700 sm:col-span-2">{t}</h3>;
+  return (
+    <form onSubmit={submit} className="grid gap-3 sm:grid-cols-2">
+      <H t="基本資料 Basic Info" />
+      <F label="行動名稱 Operation Title *" span>{inp('title', { placeholder: '例：維園年宵市場人群管理' })}</F>
+      <F label="行動類別 Type">
+        <select className="input" value={f.type} onChange={(e) => setF((p) => ({ ...p, type: e.target.value }))} data-testid="select-op-type">
+          {OP_TYPES.map((t) => <option key={t}>{t}</option>)}
+        </select>
+      </F>
+      <F label="日期 Date *">{inp('date', { type: 'date' })}</F>
+      <F label="集合時間 Muster Time *">{inp('muster_time', { type: 'time' })}</F>
+      <F label="解散時間 Dismissal Time">{inp('dismiss_time', { type: 'time' })}</F>
+      <H t="地點 Location" />
+      <F label="集合點 Assembly Point">{inp('assembly_point')}</F>
+      <F label="行動地點 Operation Location">{inp('location')}</F>
+      <F label="地圖連結 Map URL" span>{inp('map_url', { type: 'url', placeholder: 'https://maps.google.com/…' })}</F>
+      <H t="衣食住行 Logistics" />
+      <F label="衣 Dress Code">{area('dress_code', 'Working Dress、反光背心、帽')}</F>
+      <F label="裝備 Equipment">{area('equipment', '雨具、電筒、水樽')}</F>
+      <F label="食 Meals">{area('meals', '提供飯盒（時間）／自備')}</F>
+      <F label="住 Rest Area / Accommodation">{area('rest_area', '休息區、更衣、過夜安排')}</F>
+      <F label="行 Transport">{area('transport', '接載點、交通安排')}</F>
+      <F label="泊車 Parking">{area('parking', '臨時泊車安排、名額')}</F>
+      <H t="人手及報名 Manpower & Registration" />
+      <F label="所需人數 Manpower（0 = 不設上限）">{inp('manpower', { type: 'number', min: 0 })}</F>
+      <F label="更次 Shifts（逗號分隔）">{inp('shifts', { placeholder: '全更,上半更,下半更' })}</F>
+      <F label="資格要求 Qualifications">{inp('qualifications', { placeholder: 'First Aid、Chain Saw…' })}</F>
+      <F label="報名截止 Deadline">{inp('deadline', { type: 'datetime-local' })}</F>
+      <F label="指揮官 Officer-in-Charge">{inp('oic')}</F>
+      <F label="聯絡人 Contact">{inp('contact')}</F>
+      <F label="批核方式 Approval">
+        <select className="input" value={f.approval} onChange={(e) => setF((p) => ({ ...p, approval: e.target.value }))} data-testid="select-op-approval">
+          <option value="auto">自動確認（額滿轉候補）Auto</option>
+          <option value="manual">PC 逐一批核 Manual</option>
+        </select>
+      </F>
+      <F label="狀態 Status">
+        <select className="input" value={f.status} onChange={(e) => setF((p) => ({ ...p, status: e.target.value }))} data-testid="select-op-status">
+          {Object.entries(OP_STATUS).map(([k, v]) => <option key={k} value={k}>{v.zh}</option>)}
+        </select>
+      </F>
+      <F label="備註 Remarks" span>{area('remarks')}</F>
+      <div className="space-y-2 sm:col-span-2">
+        <ErrorBox msg={err} />
+        <button className="btn-accent w-full py-2.5" disabled={busy} data-testid="button-save-op">{busy ? '儲存中…' : '儲存行動 Save'}</button>
+      </div>
+    </form>
+  );
+}
+
+function AddReg({ op, onAdded }: { op: Operation; onAdded: () => void }) {
+  const [cas, setCas] = useState('');
+  const [err, setErr] = useState('');
+  const shifts = splitShifts(op.shifts);
+  const [shift, setShift] = useState(shifts[0] || '');
+  const add = async () => {
+    setErr('');
+    try { await call('admin.addRegistration', { op_id: op.id, cas_no: cas, shift, meal: true }); setCas(''); onAdded(); }
+    catch (e) { setErr((e as Error).message); }
+  };
+  return (
+    <div className="space-y-2">
+      <div className="flex flex-wrap items-end gap-2">
+        <label className="w-40"><span className="label">手動加人 CAS No.</span><input className="input" value={cas} onChange={(e) => setCas(e.target.value)} inputMode="numeric" data-testid="input-add-cas" /></label>
+        {shifts.length > 0 && (
+          <label className="w-40"><span className="label">更次</span>
+            <select className="input" value={shift} onChange={(e) => setShift(e.target.value)}>{shifts.map((s) => <option key={s}>{s}</option>)}</select>
+          </label>
+        )}
+        <button className="btn-outline" onClick={add} disabled={!cas} data-testid="button-add-reg">加入</button>
+      </div>
+      <ErrorBox msg={err} />
+    </div>
+  );
+}
+
+function RegRow({ r, onSaved, canEdit }: { r: Registration; onSaved: () => void; canEdit: boolean }) {
+  const [p, setP] = useState({ status: r.status, attendance: r.attendance, check_in: r.check_in, check_out: r.check_out, admin_remarks: r.admin_remarks });
+  const [state, setState] = useState<'' | 'saving' | 'saved' | string>('');
+  const dirty = p.status !== r.status || p.attendance !== r.attendance || p.check_in !== r.check_in || p.check_out !== r.check_out || p.admin_remarks !== r.admin_remarks;
+  const save = async () => {
+    setState('saving');
+    try { await call('admin.updateRegistration', { reg_id: r.id, patch: p }); setState('saved'); onSaved(); }
+    catch (e) { setState((e as Error).message); }
+  };
+  return (
+    <tr data-testid={`row-reg-${r.id}`}>
+      <td className="td whitespace-nowrap">{r.platoon}</td>
+      <td className="td whitespace-nowrap">{r.rank}</td>
+      <td className="td whitespace-nowrap font-mono">{r.cas_no}</td>
+      <td className="td whitespace-nowrap font-medium">{r.name}<div className="text-xs font-normal text-slate-500">{r.title}</div></td>
+      <td className="td whitespace-nowrap">{r.shift}</td>
+      <td className="td whitespace-nowrap text-xs">{r.meal === 'Y' ? r.meal_pref || '需要' : '—'}</td>
+      <td className="td whitespace-nowrap text-xs">{r.parking === 'Y' ? r.vehicle_no : '—'}<div className="text-slate-500">{r.transport}</div></td>
+      <td className="td min-w-[8rem] text-xs text-slate-600">{r.remarks}</td>
+      <td className="td">
+        <select className="input !w-28 py-1" value={p.status} disabled={!canEdit} onChange={(e) => setP({ ...p, status: e.target.value })} data-testid={`select-status-${r.id}`}>
+          {Object.entries(STATUS_LABEL).map(([k, v]) => <option key={k} value={k}>{v.zh}</option>)}
+        </select>
+      </td>
+      <td className="td">
+        <select className="input !w-24 py-1" value={p.attendance} disabled={!canEdit} onChange={(e) => setP({ ...p, attendance: e.target.value })} data-testid={`select-att-${r.id}`}>
+          <option value="">—</option><option value="present">出席</option><option value="absent">缺席</option>
+        </select>
+      </td>
+      <td className="td"><input type="time" className="input !w-28 py-1" value={p.check_in} disabled={!canEdit} onChange={(e) => setP({ ...p, check_in: e.target.value })} /></td>
+      <td className="td"><input type="time" className="input !w-28 py-1" value={p.check_out} disabled={!canEdit} onChange={(e) => setP({ ...p, check_out: e.target.value })} /></td>
+      <td className="td"><input className="input !w-36 py-1" value={p.admin_remarks} disabled={!canEdit} onChange={(e) => setP({ ...p, admin_remarks: e.target.value })} /></td>
+      <td className="td whitespace-nowrap">
+        {canEdit && <button className="btn-primary px-2.5 py-1" disabled={!dirty || state === 'saving'} onClick={save} data-testid={`button-save-reg-${r.id}`}>{state === 'saving' ? '…' : '儲存'}</button>}
+        {state === 'saved' && !dirty && <span className="ml-1 text-xs text-emerald-600">✓</span>}
+        {state && !['saving', 'saved'].includes(state) && <div className="text-xs text-red-600">{state}</div>}
+      </td>
+    </tr>
+  );
+}
+
+function OpManage({ op, user, onBack, onEdit }: { op: Operation; user: User; onBack: () => void; onEdit: () => void }) {
+  const [regs, setRegs] = useState<Registration[] | null>(null);
+  const [err, setErr] = useState('');
+  const [filter, setFilter] = useState('active');
+  const [showInfo, setShowInfo] = useState(false);
+  const load = useCallback(() => { call<Registration[]>('admin.listRegistrations', { op_id: op.id }).then(setRegs).catch((e) => setErr(e.message)); }, [op.id]);
+  useEffect(load, [load]);
+  const list = useMemo(() => (regs || []).filter((r) => filter === 'all' || (filter === 'active' ? ['confirmed', 'pending', 'waitlist'].includes(r.status) : r.status === filter))
+    .sort((a, b) => a.platoon.localeCompare(b.platoon) || a.cas_no.localeCompare(b.cas_no)), [regs, filter]);
+  const stat = useMemo(() => {
+    const s: Record<string, number> = {};
+    (regs || []).forEach((r) => { s[r.status] = (s[r.status] || 0) + 1; });
+    return s;
+  }, [regs]);
+  const isAdmin = user.role === 'admin';
+  const exportRoll = () => regs && exportXlsx(`NominalRoll_${op.date}_${op.id}.xlsx`, [{ name: 'Nominal Roll', rows: nominalRollRows(op, regs) }]);
+  return (
+    <div className="space-y-4">
+      <div className="no-print flex flex-wrap items-center gap-2">
+        <button className="btn-ghost px-2" onClick={onBack} data-testid="button-back">← 返回</button>
+        <div className="flex-1" />
+        <button className="btn-outline" onClick={() => setShowInfo(true)}>行動資料</button>
+        {isAdmin && <button className="btn-outline" onClick={onEdit} data-testid="button-edit-op">修改</button>}
+        <button className="btn-outline" onClick={exportRoll} disabled={!regs} data-testid="button-export-roll">匯出 Nominal Roll</button>
+      </div>
+      <div className="card p-4">
+        <p className="text-xs font-medium text-ember-700">{op.type}</p>
+        <h2 className="text-lg font-semibold text-navy-800">{op.title}</h2>
+        <p className="mt-1 text-sm text-slate-600">{fmtDate(op.date)} · {op.muster_time}–{op.dismiss_time} · {op.assembly_point || op.location} · 需要 {op.manpower || '不限'} 人 · {op.approval === 'manual' ? 'PC 批核' : '自動確認'}</p>
+        <div className="mt-3 flex flex-wrap gap-2 text-xs">
+          {Object.entries(STATUS_LABEL).map(([k, v]) => <Badge key={k} cls={v.cls}>{v.zh} {stat[k] || 0}</Badge>)}
+        </div>
+      </div>
+      {isAdmin || user.role === 'pc' ? <div className="no-print card p-4"><AddReg op={op} onAdded={load} /></div> : null}
+      <div className="no-print flex items-center gap-2 text-sm">
+        <span className="text-slate-500">顯示</span>
+        <select className="input !w-auto py-1" value={filter} onChange={(e) => setFilter(e.target.value)} data-testid="select-reg-filter">
+          <option value="active">有效報名</option><option value="all">全部</option>
+          {Object.entries(STATUS_LABEL).map(([k, v]) => <option key={k} value={k}>{v.zh}</option>)}
+        </select>
+      </div>
+      <ErrorBox msg={err} />
+      {!regs ? <Spinner /> : list.length === 0 ? <Empty title="沒有報名紀錄" /> : (
+        <div className="card overflow-x-auto">
+          <table className="w-full border-collapse">
+            <thead><tr>{['分隊', '職級', 'CAS No.', '姓名', '更次', '膳食', '泊車/交通', '備註', '狀態', '出席', '簽到', '簽退', '後台備註', ''].map((h) => <th key={h} className="th">{h}</th>)}</tr></thead>
+            <tbody>{list.map((r) => <RegRow key={r.id + r.updated_at} r={r} onSaved={load} canEdit />)}</tbody>
+          </table>
+        </div>
+      )}
+      {showInfo && <Modal title={op.title} onClose={() => setShowInfo(false)}><OpDetails op={op} /></Modal>}
+    </div>
+  );
+}
+
+function OpsAdmin({ user }: { user: User }) {
+  const [ops, setOps] = useState<Operation[] | null>(null);
+  const [err, setErr] = useState('');
+  const [edit, setEdit] = useState<Partial<Operation> | null>(null);
+  const [sel, setSel] = useState<Operation | null>(null);
+  const [q, setQ] = useState('');
+  const [st, setSt] = useState('');
+  const load = useCallback(() => { call<Operation[]>('admin.listOperations').then((o) => { setOps(o); setSel((s) => (s ? o.find((x) => x.id === s.id) || null : null)); }).catch((e) => setErr(e.message)); }, []);
+  useEffect(load, [load]);
+  const isAdmin = user.role === 'admin';
+  const list = (ops || []).filter((o) => (!st || o.status === st) && (!q || (o.title + o.location + o.type).toLowerCase().includes(q.toLowerCase())));
+  const modal = edit && (
+    <Modal title={edit.id ? '修改行動 Edit Operation' : '新增行動 New Operation'} onClose={() => setEdit(null)} wide>
+      <OpForm initial={edit} onSaved={() => { setEdit(null); load(); }} />
+    </Modal>
+  );
+  if (sel) return <>{<OpManage op={sel} user={user} onBack={() => { setSel(null); load(); }} onEdit={() => setEdit(sel)} />}{modal}</>;
+  return (
+    <div className="space-y-3">
+      <div className="flex flex-wrap items-center gap-2">
+        <input className="input w-full sm:!w-64" placeholder="搜尋行動 Search…" value={q} onChange={(e) => setQ(e.target.value)} data-testid="input-search-op" />
+        <select className="input !w-auto" value={st} onChange={(e) => setSt(e.target.value)} data-testid="select-op-filter">
+          <option value="">全部狀態</option>
+          {Object.entries(OP_STATUS).map(([k, v]) => <option key={k} value={k}>{v.zh}</option>)}
+        </select>
+        <div className="flex-1" />
+        {isAdmin && <button className="btn-accent" onClick={() => setEdit({})} data-testid="button-new-op">＋ 新增行動</button>}
+      </div>
+      <ErrorBox msg={err} />
+      {!ops ? <Spinner /> : list.length === 0 ? <Empty title="未有行動" hint={isAdmin ? '按「新增行動」建立第一個行動。' : ''} /> : (
+        <div className="card overflow-x-auto">
+          <table className="w-full border-collapse">
+            <thead><tr>{['日期', '行動', '集合點', '人手', '截止', '狀態'].map((h) => <th key={h} className="th">{h}</th>)}</tr></thead>
+            <tbody>
+              {list.map((o) => {
+                const c = o.counts!;
+                return (
+                  <tr key={o.id} className="cursor-pointer hover:bg-navy-50/50" onClick={() => setSel(o)} data-testid={`row-op-${o.id}`}>
+                    <td className="td whitespace-nowrap">{fmtDate(o.date)}<div className="text-xs text-slate-500">{o.muster_time}–{o.dismiss_time}</div></td>
+                    <td className="td"><div className="font-medium text-navy-800">{o.title}</div><div className="text-xs text-slate-500">{o.type}</div></td>
+                    <td className="td text-sm">{o.assembly_point}</td>
+                    <td className="td whitespace-nowrap text-sm"><b>{c.confirmed}</b>{o.manpower ? ` / ${o.manpower}` : ''}{c.pending ? <div className="text-xs text-amber-700">待批 {c.pending}</div> : null}{c.waitlist ? <div className="text-xs text-sky-700">候補 {c.waitlist}</div> : null}</td>
+                    <td className="td whitespace-nowrap text-xs">{fmtDT(o.deadline)}</td>
+                    <td className="td"><Badge cls={OP_STATUS[o.status]?.cls}>{OP_STATUS[o.status]?.zh}</Badge></td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      )}
+      {modal}
+    </div>
+  );
+}
+
+const pick = (row: Record<string, unknown>, keys: string[]) => {
+  const k = Object.keys(row).find((x) => keys.some((y) => x.replace(/\s|\n/g, '').toLowerCase() === y.toLowerCase()));
+  return k ? String(row[k] ?? '').trim() : '';
+};
+
+function Members({ user }: { user: User }) {
+  const [rows, setRows] = useState<Member[] | null>(null);
+  const [err, setErr] = useState('');
+  const [msg, setMsg] = useState('');
+  const [q, setQ] = useState('');
+  const [pf, setPf] = useState('');
+  const load = useCallback(() => { call<Member[]>('admin.listMembers').then(setRows).catch((e) => setErr(e.message)); }, []);
+  useEffect(load, [load]);
+  const onFile = async (file: File) => {
+    setErr(''); setMsg('');
+    try {
+      const wb = XLSX.read(await file.arrayBuffer());
+      const data = XLSX.utils.sheet_to_json<Record<string, unknown>>(wb.Sheets[wb.SheetNames[0]], { defval: '' });
+      const members = data.map((r) => ({
+        cas_no: pick(r, ['cas_no', 'CASNo.', 'CASNo', 'Number', '編號']),
+        name: pick(r, ['name', 'Name', '姓名']),
+        rank: pick(r, ['rank', 'Rank', '職級']),
+        title: pick(r, ['title', 'Title', '職位']),
+        platoon: pick(r, ['platoon', 'Platoon', '分隊']),
+        gender: pick(r, ['gender', 'Gender', '性別']),
+        pin: pick(r, ['pin', 'PIN', '密碼', '電話尾2位', 'Phone2']),
+        qualifications: pick(r, ['qualifications', '資格']),
+      })).filter((m) => m.cas_no && m.name);
+      if (!members.length) throw new Error('檔案內找不到 CAS No. 及姓名欄位');
+      const r = await call<{ added: number; updated: number }>('admin.importMembers', { members });
+      setMsg(`已匯入：新增 ${r.added} 人，更新 ${r.updated} 人`);
+      load();
+    } catch (e) { setErr((e as Error).message); }
+  };
+  const list = (rows || []).filter((m) => (!pf || m.platoon === pf) && (!q || (m.name + m.cas_no + m.title).includes(q)));
+  return (
+    <div className="space-y-3">
+      <div className="flex flex-wrap items-center gap-2">
+        <input className="input w-full sm:!w-56" placeholder="搜尋姓名 / CAS No." value={q} onChange={(e) => setQ(e.target.value)} data-testid="input-search-member" />
+        <select className="input !w-auto" value={pf} onChange={(e) => setPf(e.target.value)}>
+          <option value="">全部分隊</option>{PLATOONS.map((p) => <option key={p}>{p}</option>)}
+        </select>
+        <div className="flex-1" />
+        {user.role === 'admin' && (
+          <label className="btn-outline cursor-pointer">
+            匯入 Excel
+            <input type="file" accept=".xlsx,.xls,.csv" className="sr-only" onChange={(e) => e.target.files?.[0] && onFile(e.target.files[0])} data-testid="input-import-members" />
+          </label>
+        )}
+      </div>
+      <p className="text-xs text-slate-500">Excel 欄位：Platoon、Rank、Number（CAS No.）、Title、Name、Gender、PIN（手提電話尾 2 位）。後台權限（role）及後台密碼請直接在 Google Sheet「Members」設定。</p>
+      {msg && <div className="rounded-md border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-800">{msg}</div>}
+      <ErrorBox msg={err} />
+      {!rows ? <Spinner /> : (
+        <div className="card overflow-x-auto">
+          <table className="w-full border-collapse">
+            <thead><tr>{['分隊', '職級', 'CAS No.', '職位', '姓名', '性別', '權限', '密碼'].map((h) => <th key={h} className="th">{h}</th>)}</tr></thead>
+            <tbody>
+              {list.map((m) => (
+                <tr key={m.cas_no}>
+                  <td className="td">{m.platoon}</td><td className="td">{m.rank}</td><td className="td font-mono">{m.cas_no}</td>
+                  <td className="td">{m.title}</td><td className="td font-medium">{m.name}</td><td className="td">{m.gender}</td>
+                  <td className="td text-xs">{m.role === 'admin' ? '管理員' : m.role === 'pc' ? 'PC' : '隊員'}</td>
+                  <td className="td text-xs">{m.has_pin ? <span className="text-emerald-700">已設定</span> : <span className="text-red-600">未設定</span>}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <p className="px-3 py-2 text-xs text-slate-500">共 {list.length} 人</p>
+        </div>
+      )}
+    </div>
+  );
+}
+
+export default function AdminHome({ user }: { user: User }) {
+  const [tab, setTab] = useState<'ops' | 'reports' | 'members'>('ops');
+  return (
+    <div className="space-y-4">
+      <Tabs value={tab} onChange={setTab} items={[{ id: 'ops', label: '行動管理 Operations' }, { id: 'reports', label: '報表 Reports' }, { id: 'members', label: '隊員名單 Members' }]} />
+      {tab === 'ops' ? <OpsAdmin user={user} /> : tab === 'reports' ? <Reports /> : <Members user={user} />}
+    </div>
+  );
+}

@@ -1,0 +1,454 @@
+/**
+ * 民安隊九龍B中隊 行動報更系統 — 後台 API (Google Apps Script)
+ * CAS Kowloon Region B Company — Operational Duty Roster Backend
+ *
+ * 部署：Extensions > Apps Script，貼上此檔，執行 setup()，
+ * 再 Deploy > New deployment > Web app
+ *   Execute as: Me ; Who has access: Anyone
+ */
+
+var TZ = 'Asia/Hong_Kong';
+var SESSION_SECONDS = 6 * 60 * 60; // 6 小時
+var MAX_FAILS = 5;
+var LOCK_SECONDS = 15 * 60;
+
+var SHEETS = {
+  Members: ['cas_no', 'name', 'rank', 'title', 'platoon', 'gender', 'pin', 'role', 'admin_password', 'active', 'qualifications'],
+  Operations: ['id', 'title', 'type', 'date', 'muster_time', 'dismiss_time', 'assembly_point', 'location', 'map_url',
+    'dress_code', 'equipment', 'meals', 'rest_area', 'transport', 'parking', 'manpower', 'shifts', 'qualifications',
+    'oic', 'contact', 'deadline', 'approval', 'status', 'remarks', 'created_by', 'created_at'],
+  Registrations: ['id', 'op_id', 'cas_no', 'name', 'rank', 'title', 'platoon', 'shift', 'meal', 'meal_pref', 'parking',
+    'vehicle_no', 'transport', 'remarks', 'status', 'attendance', 'check_in', 'check_out', 'admin_remarks',
+    'created_at', 'updated_at'],
+  Log: ['ts', 'cas_no', 'action', 'detail']
+};
+
+/* ---------- 初始化 Setup ---------- */
+function setup() {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  Object.keys(SHEETS).forEach(function (name) {
+    var sh = ss.getSheetByName(name) || ss.insertSheet(name);
+    var headers = SHEETS[name];
+    sh.getRange(1, 1, 1, headers.length).setValues([headers]);
+    sh.getRange(1, 1, 1000, headers.length).setNumberFormat('@');
+    sh.setFrozenRows(1);
+  });
+  return 'OK';
+}
+
+/* ---------- HTTP 入口 ---------- */
+function doGet() {
+  return json_({ ok: true, service: 'KB Duty Roster API' });
+}
+
+function doPost(e) {
+  var req;
+  try {
+    req = JSON.parse((e && e.postData && e.postData.contents) || '{}');
+  } catch (err) {
+    return json_({ ok: false, error: '無效請求 Invalid request' });
+  }
+  try {
+    var data = handle_(req);
+    return json_({ ok: true, data: data });
+  } catch (err) {
+    return json_({ ok: false, error: String(err && err.message ? err.message : err) });
+  }
+}
+
+function json_(obj) {
+  return ContentService.createTextOutput(JSON.stringify(obj)).setMimeType(ContentService.MimeType.JSON);
+}
+
+/* ---------- 路由 Router ---------- */
+function handle_(req) {
+  var a = req.action;
+  if (a === 'ping') return { now: now_() };
+  if (a === 'login') return login_(req.cas_no, req.pin, false);
+  if (a === 'adminLogin') return login_(req.cas_no, req.password, true);
+
+  var s = session_(req.token);
+  if (a === 'logout') { CacheService.getScriptCache().remove('s_' + req.token); return true; }
+  if (a === 'me') return s;
+
+  // 隊員 Member
+  if (a === 'listOperations') return listOperationsForMember_(s);
+  if (a === 'register') return withLock_(function () { return register_(s, req); });
+  if (a === 'withdraw') return withLock_(function () { return withdraw_(s, req.reg_id); });
+  if (a === 'myRegistrations') return myRegistrations_(s);
+
+  // 後台 Back-end
+  if (a.indexOf('admin.') === 0) {
+    if (!s.admin) throw new Error('沒有後台權限 No admin access');
+    if (a === 'admin.listOperations') return adminListOperations_();
+    if (a === 'admin.listRegistrations') return adminListRegistrations_(req.op_id);
+    if (a === 'admin.updateRegistration') return withLock_(function () { return adminUpdateRegistration_(s, req.reg_id, req.patch || {}); });
+    if (a === 'admin.addRegistration') return withLock_(function () { return adminAddRegistration_(s, req); });
+    if (a === 'admin.reportData') return adminReportData_(req.from, req.to);
+    if (a === 'admin.listMembers') return adminListMembers_();
+    if (s.role !== 'admin') throw new Error('只限中隊管理員 Admin only');
+    if (a === 'admin.saveOperation') return withLock_(function () { return adminSaveOperation_(s, req.op || {}); });
+    if (a === 'admin.setOperationStatus') return withLock_(function () { return adminSetOperationStatus_(s, req.op_id, req.status); });
+    if (a === 'admin.importMembers') return withLock_(function () { return adminImportMembers_(s, req.members || []); });
+  }
+  throw new Error('未知操作 Unknown action: ' + a);
+}
+
+/* ---------- 工具 Helpers ---------- */
+function now_() { return Utilities.formatDate(new Date(), TZ, "yyyy-MM-dd'T'HH:mm"); }
+function today_() { return now_().slice(0, 10); }
+function uuid_() { return Utilities.getUuid(); }
+function str_(v) {
+  if (v === null || v === undefined) return '';
+  if (Object.prototype.toString.call(v) === '[object Date]') return Utilities.formatDate(v, TZ, "yyyy-MM-dd'T'HH:mm");
+  return String(v).trim();
+}
+function casNo_(v) { return str_(v).replace(/\.0+$/, '').replace(/\D/g, ''); }
+function pin_(v) { var d = str_(v).replace(/\.0+$/, '').replace(/\D/g, ''); return d ? ('0' + d).slice(-2) : ''; }
+
+function withLock_(fn) {
+  var lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try { return fn(); } finally { lock.releaseLock(); }
+}
+
+function sheet_(name) {
+  var sh = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(name);
+  if (!sh) throw new Error('找不到工作表 Missing sheet: ' + name + '（請先執行 setup）');
+  return sh;
+}
+
+function readTable_(name) {
+  var values = sheet_(name).getDataRange().getValues();
+  if (values.length < 2) return [];
+  var headers = values[0].map(str_);
+  var rows = [];
+  for (var i = 1; i < values.length; i++) {
+    var row = values[i];
+    var empty = true;
+    var o = { _row: i + 1 };
+    for (var j = 0; j < headers.length; j++) {
+      if (!headers[j]) continue;
+      var v = str_(row[j]);
+      if (v !== '') empty = false;
+      o[headers[j]] = v;
+    }
+    if (!empty) rows.push(o);
+  }
+  return rows;
+}
+
+function rowValues_(name, obj) {
+  return SHEETS[name].map(function (h) { return obj[h] === undefined || obj[h] === null ? '' : String(obj[h]); });
+}
+
+function append_(name, obj) {
+  var sh = sheet_(name);
+  var vals = rowValues_(name, obj);
+  var r = sh.getLastRow() + 1;
+  sh.getRange(r, 1, 1, vals.length).setNumberFormat('@');
+  sh.getRange(r, 1, 1, vals.length).setValues([vals]);
+}
+
+function update_(name, row, obj) {
+  var vals = rowValues_(name, obj);
+  sheet_(name).getRange(row, 1, 1, vals.length).setValues([vals]);
+}
+
+function log_(cas, action, detail) {
+  try { append_('Log', { ts: now_(), cas_no: cas, action: action, detail: detail || '' }); } catch (e) { }
+}
+
+function pick_(o, keys) {
+  var r = {};
+  keys.forEach(function (k) { r[k] = o[k] === undefined ? '' : o[k]; });
+  return r;
+}
+
+var MEMBER_PUBLIC = ['cas_no', 'name', 'rank', 'title', 'platoon', 'gender', 'role', 'active', 'qualifications'];
+var OP_FIELDS = SHEETS.Operations;
+var REG_FIELDS = SHEETS.Registrations;
+
+/* ---------- 登入 Auth ---------- */
+function login_(casRaw, secret, adminMode) {
+  var cas = casNo_(casRaw);
+  secret = str_(secret);
+  if (!cas || !secret) throw new Error('請輸入 CAS No. 及密碼');
+  var cache = CacheService.getScriptCache();
+  var failKey = 'f_' + cas;
+  var fails = Number(cache.get(failKey) || 0);
+  if (fails >= MAX_FAILS) throw new Error('登入失敗次數過多，請 15 分鐘後再試 Too many attempts');
+
+  var m = readTable_('Members').filter(function (x) { return casNo_(x.cas_no) === cas; })[0];
+  var ok = false;
+  if (m && String(m.active).toUpperCase() !== 'N') {
+    if (adminMode) {
+      ok = (m.role === 'admin' || m.role === 'pc') && m.admin_password.length >= 8 && m.admin_password === secret;
+    } else {
+      ok = pin_(m.pin) !== '' && pin_(m.pin) === pin_(secret) && /^\d{2}$/.test(secret);
+    }
+  }
+  if (!ok) {
+    cache.put(failKey, String(fails + 1), LOCK_SECONDS);
+    log_(cas, adminMode ? 'adminLoginFail' : 'loginFail', '');
+    throw new Error(adminMode ? 'CAS No. 或後台密碼錯誤' : 'CAS No. 或密碼錯誤（手提電話尾 2 位）');
+  }
+  cache.remove(failKey);
+  var token = uuid_();
+  var user = pick_(m, MEMBER_PUBLIC);
+  user.cas_no = cas;
+  user.admin = !!adminMode;
+  cache.put('s_' + token, JSON.stringify(user), SESSION_SECONDS);
+  log_(cas, adminMode ? 'adminLogin' : 'login', '');
+  return { token: token, user: user };
+}
+
+function session_(token) {
+  if (!token) throw new Error('請先登入 Please login');
+  var raw = CacheService.getScriptCache().get('s_' + token);
+  if (!raw) throw new Error('登入已過期，請重新登入 Session expired');
+  return JSON.parse(raw);
+}
+
+/* ---------- 行動 Operations ---------- */
+function counts_(regs) {
+  var c = {};
+  regs.forEach(function (r) {
+    var k = r.op_id;
+    c[k] = c[k] || { confirmed: 0, pending: 0, waitlist: 0, total: 0 };
+    if (r.status === 'confirmed' || r.status === 'pending' || r.status === 'waitlist') {
+      c[k][r.status]++;
+      c[k].total++;
+    }
+  });
+  return c;
+}
+
+function opOut_(o, c) {
+  var r = pick_(o, OP_FIELDS);
+  r.counts = c[o.id] || { confirmed: 0, pending: 0, waitlist: 0, total: 0 };
+  return r;
+}
+
+function listOperationsForMember_(s) {
+  var today = today_();
+  var ops = readTable_('Operations').filter(function (o) {
+    return (o.status === 'open' || o.status === 'closed') && o.date >= today;
+  });
+  var regs = readTable_('Registrations');
+  var c = counts_(regs);
+  var mine = {};
+  regs.forEach(function (r) {
+    if (r.cas_no === s.cas_no && r.status !== 'withdrawn') mine[r.op_id] = pick_(r, REG_FIELDS);
+  });
+  var now = now_();
+  return ops.sort(function (a, b) { return (a.date + a.muster_time).localeCompare(b.date + b.muster_time); })
+    .map(function (o) {
+      var x = opOut_(o, c);
+      x.my = mine[o.id] || null;
+      x.can_register = o.status === 'open' && (!o.deadline || now <= o.deadline);
+      return x;
+    });
+}
+
+function findOp_(id) {
+  var o = readTable_('Operations').filter(function (x) { return x.id === id; })[0];
+  if (!o) throw new Error('找不到行動 Operation not found');
+  return o;
+}
+
+function decideStatus_(op, regs) {
+  if (op.approval === 'manual') return 'pending';
+  var cap = Number(op.manpower || 0);
+  if (!cap) return 'confirmed';
+  var used = regs.filter(function (r) { return r.op_id === op.id && (r.status === 'confirmed' || r.status === 'pending'); }).length;
+  return used < cap ? 'confirmed' : 'waitlist';
+}
+
+function register_(s, req) {
+  var op = findOp_(req.op_id);
+  if (op.status !== 'open') throw new Error('此行動已停止報名 Registration closed');
+  if (op.deadline && now_() > op.deadline) throw new Error('已過報名截止時間 Deadline passed');
+  var regs = readTable_('Registrations');
+  var existing = regs.filter(function (r) { return r.op_id === op.id && r.cas_no === s.cas_no && r.status !== 'withdrawn'; })[0];
+  if (existing) throw new Error('你已報名此行動 Already registered');
+  var shifts = op.shifts ? op.shifts.split(/[,，\n]/).map(function (x) { return x.trim(); }).filter(String) : [];
+  var shift = str_(req.shift);
+  if (shifts.length && shifts.indexOf(shift) < 0) throw new Error('請選擇更次 Please select a shift');
+  var reg = {
+    id: uuid_().slice(0, 8).toUpperCase(),
+    op_id: op.id, cas_no: s.cas_no, name: s.name, rank: s.rank, title: s.title, platoon: s.platoon,
+    shift: shift,
+    meal: req.meal ? 'Y' : 'N', meal_pref: str_(req.meal_pref),
+    parking: req.parking ? 'Y' : 'N', vehicle_no: str_(req.vehicle_no).toUpperCase(),
+    transport: str_(req.transport), remarks: str_(req.remarks).slice(0, 300),
+    status: decideStatus_(op, regs), attendance: '', check_in: '', check_out: '', admin_remarks: '',
+    created_at: now_(), updated_at: now_()
+  };
+  append_('Registrations', reg);
+  log_(s.cas_no, 'register', op.id + ' ' + reg.id + ' ' + reg.status);
+  return reg;
+}
+
+function promoteWaitlist_(op) {
+  if (op.approval === 'manual') return;
+  var cap = Number(op.manpower || 0);
+  if (!cap) return;
+  var regs = readTable_('Registrations').filter(function (r) { return r.op_id === op.id; });
+  var used = regs.filter(function (r) { return r.status === 'confirmed' || r.status === 'pending'; }).length;
+  var wl = regs.filter(function (r) { return r.status === 'waitlist'; })
+    .sort(function (a, b) { return a.created_at.localeCompare(b.created_at); });
+  while (used < cap && wl.length) {
+    var r = wl.shift();
+    r.status = 'confirmed'; r.updated_at = now_();
+    update_('Registrations', r._row, r);
+    log_('system', 'promote', op.id + ' ' + r.id);
+    used++;
+  }
+}
+
+function withdraw_(s, regId) {
+  var r = readTable_('Registrations').filter(function (x) { return x.id === regId && x.cas_no === s.cas_no; })[0];
+  if (!r) throw new Error('找不到報名紀錄 Registration not found');
+  var op = findOp_(r.op_id);
+  if (op.deadline && now_() > op.deadline) throw new Error('已過截止時間，請聯絡 PC 退出 Contact your PC');
+  r.status = 'withdrawn'; r.updated_at = now_();
+  update_('Registrations', r._row, r);
+  log_(s.cas_no, 'withdraw', r.op_id + ' ' + r.id);
+  promoteWaitlist_(op);
+  return true;
+}
+
+function myRegistrations_(s) {
+  var ops = {};
+  readTable_('Operations').forEach(function (o) { ops[o.id] = o; });
+  return readTable_('Registrations').filter(function (r) { return r.cas_no === s.cas_no; })
+    .map(function (r) {
+      var x = pick_(r, REG_FIELDS);
+      var o = ops[r.op_id] || {};
+      x.op = pick_(o, ['id', 'title', 'type', 'date', 'muster_time', 'dismiss_time', 'assembly_point', 'location', 'deadline', 'status']);
+      return x;
+    })
+    .sort(function (a, b) { return (b.op.date || '').localeCompare(a.op.date || ''); });
+}
+
+/* ---------- 後台 Admin ---------- */
+function adminListOperations_() {
+  var c = counts_(readTable_('Registrations'));
+  return readTable_('Operations').map(function (o) { return opOut_(o, c); })
+    .sort(function (a, b) { return (b.date + b.muster_time).localeCompare(a.date + a.muster_time); });
+}
+
+function adminSaveOperation_(s, op) {
+  if (!str_(op.title) || !str_(op.date)) throw new Error('請填寫行動名稱及日期');
+  var rows = readTable_('Operations');
+  var cur = op.id ? rows.filter(function (x) { return x.id === op.id; })[0] : null;
+  var rec = {};
+  OP_FIELDS.forEach(function (k) { rec[k] = str_(op[k]); });
+  if (cur) {
+    rec.id = cur.id; rec.created_by = cur.created_by; rec.created_at = cur.created_at;
+    rec.status = rec.status || cur.status;
+    update_('Operations', cur._row, rec);
+    log_(s.cas_no, 'updateOperation', rec.id);
+  } else {
+    rec.id = 'OP' + Utilities.formatDate(new Date(), TZ, 'yyMMdd') + '-' + uuid_().slice(0, 4).toUpperCase();
+    rec.status = rec.status || 'open';
+    rec.approval = rec.approval || 'auto';
+    rec.created_by = s.cas_no; rec.created_at = now_();
+    append_('Operations', rec);
+    log_(s.cas_no, 'createOperation', rec.id);
+  }
+  return rec;
+}
+
+function adminSetOperationStatus_(s, id, status) {
+  if (['open', 'closed', 'cancelled', 'completed'].indexOf(status) < 0) throw new Error('無效狀態');
+  var o = findOp_(id);
+  o.status = status;
+  update_('Operations', o._row, o);
+  log_(s.cas_no, 'opStatus', id + ' ' + status);
+  return true;
+}
+
+function adminListRegistrations_(opId) {
+  return readTable_('Registrations').filter(function (r) { return r.op_id === opId; })
+    .map(function (r) { return pick_(r, REG_FIELDS); })
+    .sort(function (a, b) { return a.created_at.localeCompare(b.created_at); });
+}
+
+function adminUpdateRegistration_(s, regId, patch) {
+  var r = readTable_('Registrations').filter(function (x) { return x.id === regId; })[0];
+  if (!r) throw new Error('找不到報名紀錄');
+  var allowed = ['status', 'attendance', 'check_in', 'check_out', 'admin_remarks', 'shift', 'meal', 'meal_pref', 'parking', 'vehicle_no', 'transport'];
+  allowed.forEach(function (k) { if (patch[k] !== undefined) r[k] = str_(patch[k]); });
+  r.updated_at = now_();
+  update_('Registrations', r._row, r);
+  log_(s.cas_no, 'updateReg', regId + ' ' + JSON.stringify(patch));
+  if (patch.status === 'withdrawn' || patch.status === 'rejected') promoteWaitlist_(findOp_(r.op_id));
+  return pick_(r, REG_FIELDS);
+}
+
+function adminAddRegistration_(s, req) {
+  var op = findOp_(req.op_id);
+  var cas = casNo_(req.cas_no);
+  var m = readTable_('Members').filter(function (x) { return casNo_(x.cas_no) === cas; })[0];
+  if (!m) throw new Error('名單內沒有此 CAS No.');
+  var regs = readTable_('Registrations');
+  if (regs.some(function (r) { return r.op_id === op.id && r.cas_no === cas && r.status !== 'withdrawn'; })) throw new Error('此隊員已報名');
+  var reg = {
+    id: uuid_().slice(0, 8).toUpperCase(), op_id: op.id, cas_no: cas, name: m.name, rank: m.rank, title: m.title,
+    platoon: m.platoon, shift: str_(req.shift), meal: req.meal ? 'Y' : 'N', meal_pref: str_(req.meal_pref),
+    parking: req.parking ? 'Y' : 'N', vehicle_no: str_(req.vehicle_no).toUpperCase(), transport: str_(req.transport),
+    remarks: '', status: str_(req.status) || 'confirmed', attendance: '', check_in: '', check_out: '',
+    admin_remarks: '由後台加入 Added by ' + s.cas_no, created_at: now_(), updated_at: now_()
+  };
+  append_('Registrations', reg);
+  log_(s.cas_no, 'addReg', op.id + ' ' + cas);
+  return reg;
+}
+
+function adminReportData_(from, to) {
+  from = str_(from) || '0000-00-00'; to = str_(to) || '9999-12-31';
+  var ops = readTable_('Operations').filter(function (o) { return o.date >= from && o.date <= to; });
+  var ids = {};
+  ops.forEach(function (o) { ids[o.id] = true; });
+  var regs = readTable_('Registrations').filter(function (r) { return ids[r.op_id]; }).map(function (r) { return pick_(r, REG_FIELDS); });
+  return { operations: ops.map(function (o) { return pick_(o, OP_FIELDS); }), registrations: regs, members: adminListMembers_() };
+}
+
+function adminListMembers_() {
+  return readTable_('Members').map(function (m) {
+    var x = pick_(m, MEMBER_PUBLIC);
+    x.cas_no = casNo_(m.cas_no);
+    x.has_pin = m.pin !== '';
+    return x;
+  });
+}
+
+function adminImportMembers_(s, list) {
+  var rows = readTable_('Members');
+  var byCas = {};
+  rows.forEach(function (r) { byCas[casNo_(r.cas_no)] = r; });
+  var added = 0, updated = 0;
+  list.forEach(function (m) {
+    var cas = casNo_(m.cas_no);
+    if (!cas) return;
+    var cur = byCas[cas];
+    var rec = {
+      cas_no: cas,
+      name: str_(m.name) || (cur && cur.name) || '',
+      rank: str_(m.rank) || (cur && cur.rank) || '',
+      title: str_(m.title) || (cur && cur.title) || '',
+      platoon: str_(m.platoon) || (cur && cur.platoon) || '',
+      gender: str_(m.gender) || (cur && cur.gender) || '',
+      pin: pin_(m.pin) || ((cur && cur.pin) || ''),
+      role: (cur && cur.role) || 'member',
+      admin_password: (cur && cur.admin_password) || '',
+      active: str_(m.active) || (cur && cur.active) || 'Y',
+      qualifications: str_(m.qualifications) || (cur && cur.qualifications) || ''
+    };
+    if (cur) { update_('Members', cur._row, rec); updated++; } else { append_('Members', rec); added++; }
+  });
+  log_(s.cas_no, 'importMembers', 'added ' + added + ', updated ' + updated);
+  return { added: added, updated: updated };
+}
