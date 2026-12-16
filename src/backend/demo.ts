@@ -27,17 +27,17 @@ export function createDemoBackend() {
   store.Members = [H.Members, ...fake];
   const admin = gas.call({ action: 'adminLogin', cas_no: '90000', password: 'demo-admin' }).data.token;
   const base = {
-    dress_code: 'Working Dress 工作服、反光背心 Reflective Vest', equipment: '水樽、雨具、電筒',
-    meals: '提供飯盒 Meal box（19:00）', rest_area: '集合點旁休息區', transport: '自行前往集合點',
+    dress_code: '水樽、雨具、電筒', equipment: '', uniform: '短袖行動制服 Short-sleeve Operational Uniform', dress_extras: '反光衣 Reflective Vest',
+    meal_mode: '總部訂飯 HQ Meal Order', meals: '19:00 派飯盒', rest_area: '', transport: '', transport_mode: '自行前往 Own Arrangement',
     parking: '可申請臨時泊車 Temporary Parking（名額有限）', qualifications: '', approval: 'auto', status: 'open', remarks: '',
   };
   const ops = [
-    { ...base, title: '尖沙咀海濱煙花匯演人群管理', type: '人群管理 Crowd Management', date: addDays(5), muster_time: '17:00', dismiss_time: '23:30',
+    { ...base, title: '尖沙咀海濱煙花匯演人群管理', type: '人群管理 Crowd Management', date: addDays(5), muster_time: '17:00', op_start: '18:00', dismiss_time: '23:30', deputy: 'PC-1 陳大文',
       assembly_point: '尖沙咀民安隊集合點', location: '尖沙咀海濱長廊', map_url: '', manpower: '12', q_kb1_main: '3', q_kb1_reserve: '1', q_kb2_main: '3', q_kb2_reserve: '1', q_kb3_main: '3', q_kb3_reserve: '1', q_kb4_main: '3', q_kb4_reserve: '1', shifts: '全更 Full,上半更 1st Half,下半更 2nd Half',
       oic: 'DC1/KB', contact: 'DC1/KB 示範管理員', deadline: `${addDays(3)}T23:59` },
-    { ...base, title: '颱風當值 Typhoon Standby（八號風球）', type: '颱風/惡劣天氣 Typhoon / Inclement Weather', date: addDays(9), muster_time: '08:00', dismiss_time: '20:00',
+    { ...base, title: '颱風當值 Typhoon Standby（八號風球）', type: '颱風/惡劣天氣 Typhoon / Inclement Weather', date: addDays(9), muster_time: '08:00', op_start: '08:30', dismiss_time: '20:00', uniform: '長袖行動制服 Long-sleeve Operational Uniform', dress_extras: '頭盔 Helmet,反光衣 Reflective Vest', meal_mode: '外賣 Takeaway', transport_mode: '提供交通接送 Transport Provided', pickup_point: '九龍區總部', pickup_time: '07:45', vehicles: 'AB1234 / 司機 黃志強 / 9123 4567', overnight_allowed: 'Y', overnight_location: '九龍區總部休息室', overnight_from: '22:00', overnight_to: '07:00',
       assembly_point: '九龍區總部', location: '九龍區總部', map_url: '', manpower: '6', shifts: '日更 Day', meals: '提供早午晚膳',
-      rest_area: '總部休息室（可過夜）', oic: 'PC-1', contact: 'PC-1 陳大文', deadline: `${addDays(8)}T18:00`, approval: 'manual' },
+      rest_area: '', oic: 'PC-1', contact: 'PC-1 陳大文', deadline: `${addDays(8)}T18:00`, approval: 'manual' },
   ];
   ops.forEach((op) => gas.call({ action: 'admin.saveOperation', token: admin, op }));
   return gas;

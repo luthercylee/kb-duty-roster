@@ -1,16 +1,18 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import * as XLSX from 'xlsx';
-import { call, fmtDate, fmtDT, hasQuota, parseOrder, type FinalizeResult, OP_STATUS, OP_TYPES, PLATOONS, qKey, QUOTA_PLATOONS, splitShifts, STATUS_LABEL, type Member, type Operation, type Registration, type User } from './api';
+import { call, DRESS_EXTRAS, fmtDate, fmtDT, hasQuota, MEAL_MODES, parseOrder, splitList, TRANSPORT_MODES, transportProvided, UNIFORMS, zh, type FinalizeResult, OP_STATUS, OP_TYPES, PLATOONS, qKey, QUOTA_PLATOONS, splitShifts, STATUS_LABEL, type Member, type Operation, type Registration, type User } from './api';
 import { OpDetails } from './Member';
 import Reports, { nominalRollRows } from './Reports';
+import { waRecruit, waReminder, waRoster } from './whatsapp';
 import { Badge, ConfirmDelete, Empty, ErrorBox, Modal, Spinner, Tabs, exportXlsx } from './ui';
 
 const EMPTY_OP: Partial<Operation> = {
   title: '', type: OP_TYPES[0], date: '', muster_time: '', dismiss_time: '', assembly_point: '', location: '', map_url: '',
-  dress_code: 'Working Dress 工作服', equipment: '', meals: '', rest_area: '', transport: '', parking: '', manpower: '',
+  dress_code: '', equipment: '', meals: '', rest_area: '', transport: '', parking: '', manpower: '',
   shifts: '', qualifications: '', oic: '', contact: '', deadline: '', approval: 'auto', status: 'open', remarks: '',
   parking_location: '民安隊總部 CAS HQ', overnight_allowed: 'N', overnight_location: '', overnight_from: '', overnight_to: '',
   q_kb1_main: '', q_kb1_reserve: '', q_kb2_main: '', q_kb2_reserve: '', q_kb3_main: '', q_kb3_reserve: '', q_kb4_main: '', q_kb4_reserve: '', reserve_order: 'KB1>KB2>KB3>KB4',
+  op_start: '', deputy: '', uniform: '', dress_extras: '', meal_mode: '', transport_mode: '', pickup_point: '', pickup_time: '', vehicles: '',
 };
 
 /** 後備次序 Reserve priority editor */
@@ -94,6 +96,7 @@ function OpForm({ initial, onSaved }: { initial: Partial<Operation>; onSaved: (o
   const submit = async (e: React.FormEvent) => {
     e.preventDefault(); setErr('');
     if (!f.title || !f.date || !f.muster_time) return setErr('請填寫行動名稱、日期及集合時間');
+    if (!f.deadline) return setErr('請填寫報名截止時間');
     if (hasQuota(f)) {
       const total = QUOTA_PLATOONS.reduce((a, p) => a + Number(f[qKey(p, 'main')] || 0), 0);
       const need = Math.floor(Number(f.manpower || 0));
@@ -114,44 +117,91 @@ function OpForm({ initial, onSaved }: { initial: Partial<Operation>; onSaved: (o
           {OP_TYPES.map((t) => <option key={t}>{t}</option>)}
         </select>
       </F>
+      <F label="報名截止 Registration Deadline *">{inp('deadline', { type: 'datetime-local' })}</F>
+
+      <H t="1. 時 Time" />
       <F label="日期 Date *">{inp('date', { type: 'date' })}</F>
       <F label="集合時間 Muster Time *">{inp('muster_time', { type: 'time' })}</F>
-      <F label="解散時間 Dismissal Time">{inp('dismiss_time', { type: 'time' })}</F>
-      <H t="地點 Location" />
-      <F label="集合點 Assembly Point">{inp('assembly_point')}</F>
+      <F label="行動開始 Operation Start">{inp('op_start', { type: 'time' })}</F>
+      <F label="行動結束／解散 End / Dismissal">{inp('dismiss_time', { type: 'time' })}</F>
+
+      <H t="2. 地 Location" />
+      <F label="集合地點 Assembly Point">{inp('assembly_point')}</F>
       <F label="行動地點 Operation Location">{inp('location')}</F>
       <F label="地圖連結 Map URL" span>{inp('map_url', { type: 'url', placeholder: 'https://maps.google.com/…' })}</F>
-      <H t="衣食住行 Logistics" />
-      <F label="衣 Dress Code">{area('dress_code', 'Working Dress、反光背心、帽')}</F>
-      <F label="裝備 Equipment">{area('equipment', '雨具、電筒、水樽')}</F>
-      <F label="食 Meals">{area('meals', '提供飯盒（時間）／自備')}</F>
-      <F label="住 Rest Area / Accommodation">{area('rest_area', '休息區、更衣、過夜安排')}</F>
-      <F label="行 Transport">{area('transport', '接載點、交通安排')}</F>
-      <F label="泊車 Parking">{area('parking', '臨時泊車安排、名額')}</F>
-      <F label="泊車地點 Parking Location">{inp('parking_location', { placeholder: '民安隊總部 CAS HQ' })}</F>
+
+      <H t="3. 人 Manpower" />
+      <F label="帶隊長官 Officer-in-Charge">{inp('oic', { placeholder: '例：DC1/KB 陳大文' })}</F>
+      <F label="帶隊副官 Deputy">{inp('deputy', { placeholder: '例：PC-2 李小明' })}</F>
+      <F label="行動招募總人數 Total Manpower *">{inp('manpower', { type: 'number', min: 0 })}</F>
+      <div className="hidden sm:block" />
+      <h4 className="text-xs font-semibold text-slate-600 sm:col-span-2">各分隊正選及後備人數 Platoon Quota</h4>
+      <QuotaEditor f={f} set={(k, v) => setF((p) => ({ ...p, [k]: v }))} />
+      {hasQuota(f) && <ReserveOrder f={f} set={(v) => setF((p) => ({ ...p, reserve_order: v }))} />}
+      <F label="更次 Shifts（選填，逗號分隔）" span>{inp('shifts', { placeholder: '留空 = 不分更；例：上半更,下半更' })}</F>
+
+      <H t="4. 衣 Dress" />
+      <F label="制服 Uniform">
+        <select className="input" value={f.uniform || ''} onChange={(e) => setF((p) => ({ ...p, uniform: e.target.value }))} data-testid="select-op-uniform">
+          <option value="">— 請選擇 —</option>
+          {UNIFORMS.map((u) => <option key={u}>{u}</option>)}
+        </select>
+      </F>
+      <div>
+        <span className="label">另備 Additional Items</span>
+        <div className="flex flex-wrap gap-x-4 gap-y-1 pt-1.5">
+          {DRESS_EXTRAS.map((x) => {
+            const on = splitList(f.dress_extras).includes(x);
+            return (
+              <label key={x} className="flex items-center gap-1.5 text-sm">
+                <input type="checkbox" checked={on} onChange={() => setF((p) => {
+                  const l = splitList(p.dress_extras).filter((y) => y !== x);
+                  return { ...p, dress_extras: (on ? l : [...l, x]).join(',') };
+                })} data-testid={`checkbox-extra-${zh(x)}`} /> {zh(x)}
+              </label>
+            );
+          })}
+        </div>
+      </div>
+      <F label="其他裝備／備註 Other Items" span>{area('dress_code', '例：雨具、電筒、水樽')}</F>
+
+      <H t="5. 食 Meals" />
+      <F label="膳食安排 Meal Arrangement">
+        <select className="input" value={f.meal_mode || ''} onChange={(e) => setF((p) => ({ ...p, meal_mode: e.target.value }))} data-testid="select-op-meal">
+          <option value="">— 請選擇 —</option>
+          {MEAL_MODES.map((m) => <option key={m}>{m}</option>)}
+        </select>
+      </F>
+      <F label="膳食備註 Meal Details">{inp('meals', { placeholder: '例：19:00 派飯盒' })}</F>
+
+      <H t="6. 住 Overnight Stay" />
       <F label="夜間逗留 Overnight Stay">
         <select className="input" value={f.overnight_allowed} onChange={(e) => setF((p) => ({ ...p, overnight_allowed: e.target.value }))} data-testid="select-op-overnight">
           <option value="N">不設 Not available</option><option value="Y">可申請 Available</option>
         </select>
       </F>
-      {f.overnight_allowed === 'Y' && <>
+      {f.overnight_allowed === 'Y' ? <>
         <F label="逗留地點 Overnight Location">{inp('overnight_location', { placeholder: '例：九龍區總部休息室' })}</F>
-        <div className="grid grid-cols-2 gap-2">
-          <F label="逗留由 From">{inp('overnight_from', { type: 'time' })}</F>
-          <F label="至翌日 To">{inp('overnight_to', { type: 'time' })}</F>
-        </div>
-      </>}
-      <H t="人手及報名 Manpower & Registration" />
-      <F label="所需人數 Manpower（0 = 不設上限）">{inp('manpower', { type: 'number', min: 0 })}</F>
-      <div className="hidden sm:block" />
-      <h4 className="text-xs font-semibold text-slate-600 sm:col-span-2">分隊名額 Platoon Quota</h4>
-      <QuotaEditor f={f} set={(k, v) => setF((p) => ({ ...p, [k]: v }))} />
-      {hasQuota(f) && <ReserveOrder f={f} set={(v) => setF((p) => ({ ...p, reserve_order: v }))} />}
-      <F label="更次 Shifts（逗號分隔）">{inp('shifts', { placeholder: '全更,上半更,下半更' })}</F>
-      <F label="資格要求 Qualifications">{inp('qualifications', { placeholder: 'First Aid、Chain Saw…' })}</F>
-      <F label="報名截止 Deadline">{inp('deadline', { type: 'datetime-local' })}</F>
-      <F label="指揮官 Officer-in-Charge">{inp('oic')}</F>
-      <F label="聯絡人 Contact">{inp('contact')}</F>
+        <F label="逗留由 From">{inp('overnight_from', { type: 'time' })}</F>
+        <F label="至翌日 To">{inp('overnight_to', { type: 'time' })}</F>
+      </> : <div className="hidden sm:block" />}
+
+      <H t="7. 行 Transport" />
+      <F label="交通安排 Transport">
+        <select className="input" value={f.transport_mode || ''} onChange={(e) => setF((p) => ({ ...p, transport_mode: e.target.value }))} data-testid="select-op-transport">
+          <option value="">— 請選擇 —</option>
+          {TRANSPORT_MODES.map((m) => <option key={m}>{m}</option>)}
+        </select>
+      </F>
+      {transportProvided(f) ? <>
+        <F label="去車時間 Departure Time">{inp('pickup_time', { type: 'time' })}</F>
+        <F label="上車地點 Pick-up Point">{inp('pickup_point', { placeholder: '例：九龍區總部' })}</F>
+        <F label="車牌及司機資料 Vehicle & Driver（每行一架）" span>{area('vehicles', '例：AB1234 / 司機 陳大文 / 9123 4567')}</F>
+      </> : <div className="hidden sm:block" />}
+      <F label="交通備註 Transport Remarks">{inp('transport', { placeholder: '例：自行前往集合點' })}</F>
+      <F label="隊員自駕泊車地點 Parking Location">{inp('parking_location', { placeholder: '民安隊總部 CAS HQ' })}</F>
+
+      <H t="其他 Others" />
       <F label="批核方式 Approval">
         <select className="input" value={f.approval} onChange={(e) => setF((p) => ({ ...p, approval: e.target.value }))} data-testid="select-op-approval">
           <option value="auto">自動確認（額滿轉後備）Auto</option>
@@ -244,6 +294,31 @@ function RegRow({ r, onSaved, canEdit, canDelete }: { r: Registration; onSaved: 
   );
 }
 
+function WhatsAppPanel({ op, regs, onClose }: { op: Operation; regs: Registration[]; onClose: () => void }) {
+  const [kind, setKind] = useState<'recruit' | 'roster' | 'reminder'>(op.finalized_at ? 'roster' : 'recruit');
+  const text = kind === 'recruit' ? waRecruit(op) : kind === 'roster' ? waRoster(op, regs) : waReminder(op);
+  const [copied, setCopied] = useState(false);
+  const copy = async () => {
+    try { await navigator.clipboard.writeText(text); } catch { const t = document.getElementById('wa-text') as HTMLTextAreaElement; t.select(); document.execCommand('copy'); }
+    setCopied(true); setTimeout(() => setCopied(false), 1500);
+  };
+  return (
+    <Modal title="WhatsApp 提示 Message" onClose={onClose} wide>
+      <div className="space-y-3">
+        <Tabs value={kind} onChange={(k) => { setKind(k); setCopied(false); }} items={[
+          { id: 'recruit', label: '招募通告 Recruit' }, { id: 'roster', label: '正式名單 Roster' }, { id: 'reminder', label: '行動前提示 Reminder' },
+        ]} />
+        {kind === 'roster' && !op.finalized_at && <p className="text-xs text-amber-700">此行動未正式輸出人手，名單或有變動。</p>}
+        <textarea id="wa-text" readOnly rows={16} className="input font-mono text-xs leading-relaxed" value={text} data-testid="text-whatsapp" />
+        <div className="flex gap-2">
+          <button className="btn-primary flex-1" onClick={copy} data-testid="button-copy-wa">{copied ? '已複製 Copied' : '複製文字 Copy'}</button>
+          <a className="btn-accent flex-1 text-center" href={`https://wa.me/?text=${encodeURIComponent(text)}`} target="_blank" rel="noreferrer" data-testid="link-send-wa">以 WhatsApp 傳送</a>
+        </div>
+      </div>
+    </Modal>
+  );
+}
+
 function PlatoonQuotaTable({ op, regs }: { op: Operation; regs: Registration[] }) {
   const used = (p: string, st: string[]) => regs.filter((r) => r.platoon === p && st.includes(r.status)).length;
   const cell = (u: number, q: number) => <span className={q && u >= q ? 'font-semibold text-ember-700' : ''}>{u} / {q}</span>;
@@ -274,6 +349,7 @@ function OpManage({ op, user, onBack, onEdit, onChanged }: { op: Operation; user
   const [filter, setFilter] = useState('active');
   const [showInfo, setShowInfo] = useState(false);
   const [del, setDel] = useState(false);
+  const [wa, setWa] = useState(false);
   const [fin, setFin] = useState<'' | 'ask' | 'busy' | FinalizeResult>('');
   const [finErr, setFinErr] = useState('');
   const doFinalize = async () => {
@@ -300,6 +376,7 @@ function OpManage({ op, user, onBack, onEdit, onChanged }: { op: Operation; user
         <button className="btn-outline" onClick={() => setShowInfo(true)}>行動資料</button>
         {isAdmin && <button className="btn-outline" onClick={onEdit} data-testid="button-edit-op">修改</button>}
         <button className="btn-outline" onClick={exportRoll} disabled={!regs} data-testid="button-export-roll">匯出 Nominal Roll</button>
+        <button className="btn-outline" onClick={() => setWa(true)} disabled={!regs} data-testid="button-whatsapp">WhatsApp 提示</button>
         {isAdmin && op.status !== 'cancelled' && <button className="btn-accent" onClick={() => setFin('ask')} data-testid="button-finalize">{op.finalized_at ? '重新正式輸出' : '正式輸出人手'}</button>}
         {isAdmin && <button className="rounded-md border border-red-300 px-3 py-2 text-sm font-medium text-red-700 hover:bg-red-50" onClick={() => setDel(true)} data-testid="button-delete-op">刪除更份</button>}
       </div>
@@ -332,6 +409,7 @@ function OpManage({ op, user, onBack, onEdit, onChanged }: { op: Operation; user
           </table>
         </div>
       )}
+      {wa && regs && <WhatsAppPanel op={op} regs={regs} onClose={() => setWa(false)} />}
       {fin && (
         <Modal title="正式輸出人手 Finalize Manpower" onClose={() => fin !== 'busy' && setFin('')}>
           {typeof fin === 'object' ? (
@@ -346,6 +424,7 @@ function OpManage({ op, user, onBack, onEdit, onChanged }: { op: Operation; user
               ) : <p className="text-slate-500">{fin.manpower > 0 && fin.confirmed + fin.pending < fin.manpower ? '沒有可用後備作跨分隊補位。' : '無需跨分隊補位。'}</p>}
               <div className="flex gap-2">
                 <button className="btn-primary flex-1" onClick={exportRoll} disabled={!regs} data-testid="button-finalize-export">匯出 Nominal Roll</button>
+                <button className="btn-outline flex-1" onClick={() => { setFin(''); setWa(true); }} data-testid="button-finalize-wa">WhatsApp 名單</button>
                 <button className="btn-outline flex-1" onClick={() => setFin('')}>關閉</button>
               </div>
             </div>

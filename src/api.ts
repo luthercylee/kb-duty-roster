@@ -26,6 +26,8 @@ export interface Operation {
   q_kb1_main: string; q_kb1_reserve: string; q_kb2_main: string; q_kb2_reserve: string;
   q_kb3_main: string; q_kb3_reserve: string; q_kb4_main: string; q_kb4_reserve: string;
   reserve_order: string; finalized_at?: string; finalized_by?: string;
+  op_start: string; deputy: string; uniform: string; dress_extras: string; meal_mode: string;
+  transport_mode: string; pickup_point: string; pickup_time: string; vehicles: string;
   counts?: Counts; my?: Registration | null; can_register?: boolean; my_quota?: MyQuota;
 }
 export interface Registration {
@@ -123,3 +125,15 @@ export const parseOrder = (s?: string) => {
   return l.filter((p, i) => l.indexOf(p) === i);
 };
 export interface FinalizeResult { op_id: string; finalized_at: string; filled: { reg_id: string; cas_no: string; name: string; from: string; to: string }[]; confirmed: number; pending: number; reserve_left: number; manpower: number }
+
+// 衣 Dress
+export const UNIFORMS = ['長袖行動制服 Long-sleeve Operational Uniform', '短袖行動制服 Short-sleeve Operational Uniform', '長袖訓練制服 Long-sleeve Training Uniform', '短袖訓練制服 Short-sleeve Training Uniform', '戶外制服 Outdoor Uniform', 'No.1 制服 No.1 Uniform', '便服 Civilian Clothes'];
+export const DRESS_EXTRAS = ['頭盔 Helmet', '反光袖 Reflective Armband', '反光衣 Reflective Vest'];
+// 食 Meals
+export const MEAL_MODES = ['自備 Self-provided', '外賣 Takeaway', '總部訂飯 HQ Meal Order'];
+export const mealProvided = (op: Partial<Operation>) => !!op.meal_mode && !op.meal_mode.startsWith('自備');
+// 行 Transport
+export const TRANSPORT_MODES = ['自行前往 Own Arrangement', '提供交通接送 Transport Provided'];
+export const transportProvided = (op: Partial<Operation>) => (op.transport_mode || '').startsWith('提供');
+export const splitList = (s?: string) => (s || '').split(/[,，\n]/).map((x) => x.trim()).filter(Boolean);
+export const zh = (s?: string) => (s || '').split(' ')[0];

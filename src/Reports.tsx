@@ -36,8 +36,8 @@ function useReport(d: Data, type: string, opId: string) {
       const park = list.filter((r) => r.parking === 'Y').sort(sortReg);
       rows.push(['申請泊車 Parking', park.length, '']);
       park.forEach((r) => rows.push([`  · ${r.vehicle_no}`, `${r.platoon} ${r.rank} ${r.name}`, r.cas_no]));
-      const pick = list.filter((r) => r.transport.includes('接載'));
-      rows.push(['需要接載 Pick-up', pick.length, pick.map((r) => r.name).join('、')]);
+      const pick = list.filter((r) => r.transport.includes('接載') || r.transport.includes('接送'));
+      rows.push(['乘坐接送 Pick-up', pick.length, pick.map((r) => r.name).join('、')]);
       return { title: `膳食及泊車統計 Meal / Parking Summary — ${op.title}`, sub: `${fmtDate(op.date)} · ${op.assembly_point}`, rows };
     }
     if (type === 'platoon') {

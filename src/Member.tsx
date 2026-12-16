@@ -1,55 +1,70 @@
 import { useCallback, useEffect, useState } from 'react';
-import { call, fmtDate, fmtDT, splitShifts, STATUS_LABEL, OP_STATUS, type MyQuota, type Operation, type Registration, type User } from './api';
+import { call, fmtDate, fmtDT, mealProvided, splitList, splitShifts, transportProvided, zh, STATUS_LABEL, OP_STATUS, type MyQuota, type Operation, type Registration, type User } from './api';
 import { Badge, Empty, ErrorBox, Info, Modal, Spinner, Tabs } from './ui';
 
+function Sec({ t, children }: { t: string; children: React.ReactNode }) {
+  return (
+    <section>
+      <h3 className="mb-1 border-b border-slate-100 pb-0.5 text-xs font-semibold uppercase tracking-wide text-navy-600">{t}</h3>
+      <dl>{children}</dl>
+    </section>
+  );
+}
+
 export function OpDetails({ op }: { op: Partial<Operation> }) {
+  const dress = [op.uniform, splitList(op.dress_extras).map(zh).join('、') && `另備：${splitList(op.dress_extras).map(zh).join('、')}`, op.dress_code].filter(Boolean).join('\n');
+  const meal = [op.meal_mode && zh(op.meal_mode), op.meals].filter(Boolean).join('：');
+  const tr = transportProvided(op)
+    ? [`提供交通接送`, op.pickup_time && `去車時間：${op.pickup_time}`, op.pickup_point && `上車地點：${op.pickup_point}`, op.vehicles && `車輛：\n${op.vehicles}`, op.transport].filter(Boolean).join('\n')
+    : [op.transport_mode && zh(op.transport_mode), op.transport].filter(Boolean).join('：');
   return (
     <div className="space-y-3">
-      <section>
-        <h3 className="mb-1 text-xs font-semibold uppercase tracking-wide text-navy-600">時間地點 Time & Location</h3>
-        <dl>
-          <Info label="日期 Date" value={fmtDate(op.date || '')} />
-          <Info label="集合 Muster" value={op.muster_time} />
-          <Info label="解散 Dismissal" value={op.dismiss_time} />
-          <Info label="集合點" value={op.assembly_point} />
-          <Info label="行動地點" value={op.location} />
-          {op.map_url && (
-            <div className="grid grid-cols-[5.5rem_1fr] gap-2 py-1 text-sm">
-              <dt className="text-slate-500">地圖 Map</dt>
-              <dd><a className="text-navy-600 underline" href={op.map_url} target="_blank" rel="noreferrer">開啟地圖</a></dd>
-            </div>
-          )}
-        </dl>
-      </section>
-      <section>
-        <h3 className="mb-1 text-xs font-semibold uppercase tracking-wide text-navy-600">衣食住行 Logistics</h3>
-        <dl>
-          <Info label="衣 Dress" value={op.dress_code} />
-          <Info label="裝備 Equipment" value={op.equipment} />
-          <Info label="食 Meals" value={op.meals} />
-          <Info label="住 Rest Area" value={op.rest_area} />
-          <Info label="行 Transport" value={op.transport} />
-          <Info label="泊車 Parking" value={[op.parking, op.parking_location && `泊車地點：${op.parking_location}`].filter(Boolean).join('\n')} />
-          {op.overnight_allowed === 'Y' && <Info label="夜間逗留" value={`可申請 Overnight stay：${op.overnight_location || op.rest_area || ''}${op.overnight_from ? `（${op.overnight_from}–${op.overnight_to}）` : ''}`} />}
-        </dl>
-      </section>
-      <section>
-        <h3 className="mb-1 text-xs font-semibold uppercase tracking-wide text-navy-600">指揮及聯絡 Command</h3>
-        <dl>
-          <Info label="指揮 OIC" value={op.oic} />
-          <Info label="聯絡人" value={op.contact} />
-          <Info label="資格要求" value={op.qualifications} />
-          <Info label="截止報名" value={fmtDT(op.deadline || '')} />
-          <Info label="備註 Remarks" value={op.remarks} />
-        </dl>
-      </section>
+      <Sec t="時 Time">
+        <Info label="日期 Date" value={fmtDate(op.date || '')} />
+        <Info label="集合時間" value={op.muster_time} />
+        <Info label="行動時間" value={[op.op_start, op.dismiss_time].filter(Boolean).join(' – ')} />
+      </Sec>
+      <Sec t="地 Location">
+        <Info label="集合地點" value={op.assembly_point} />
+        <Info label="行動地點" value={op.location} />
+        {op.map_url && (
+          <div className="grid grid-cols-[5.5rem_1fr] gap-2 py-1 text-sm">
+            <dt className="text-slate-500">地圖 Map</dt>
+            <dd><a className="text-navy-600 underline" href={op.map_url} target="_blank" rel="noreferrer">開啟地圖</a></dd>
+          </div>
+        )}
+      </Sec>
+      <Sec t="人 Manpower">
+        <Info label="帶隊長官" value={op.oic} />
+        <Info label="帶隊副官" value={op.deputy} />
+        <Info label="招募人數" value={op.manpower && op.manpower !== '0' ? `${op.manpower} 人` : ''} />
+      </Sec>
+      <Sec t="衣 Dress">
+        <Info label="制服" value={dress} />
+      </Sec>
+      <Sec t="食 Meals">
+        <Info label="膳食" value={meal} />
+      </Sec>
+      <Sec t="住 Overnight">
+        <Info label="夜間逗留" value={op.overnight_allowed === 'Y' ? `可申請：${op.overnight_location || ''}${op.overnight_from ? `（${op.overnight_from} 至翌日 ${op.overnight_to}）` : ''}` : '不設'} />
+      </Sec>
+      <Sec t="行 Transport">
+        <Info label="交通" value={tr} />
+        <Info label="自駕泊車" value={op.parking_location ? `可申請臨時泊車：${op.parking_location}（須經審批）` : ''} />
+      </Sec>
+      <Sec t="報名 Registration">
+        <Info label="截止報名" value={fmtDT(op.deadline || '')} />
+        <Info label="備註 Remarks" value={op.remarks} />
+      </Sec>
     </div>
   );
 }
 
 function RegisterForm({ op, onDone }: { op: Operation; onDone: (r: Registration) => void }) {
   const shifts = splitShifts(op.shifts);
-  const [f, setF] = useState({ shift: shifts.length === 1 ? shifts[0] : '', meal: true, meal_pref: '一般 Normal', parking: false, vehicle_no: '', park_from: op.muster_time || '', park_to: op.dismiss_time || '', overnight: false, transport: '自行前往 Self', remarks: '' });
+  const hasMeal = mealProvided(op), hasTr = transportProvided(op);
+  const trOpts = hasTr ? ['乘坐接送車 Pick-up', '自行前往 Self', '駕駛私家車 Private Car'] : ['自行前往 Self', '駕駛私家車 Private Car', '公共交通 Public Transport'];
+  const [f, setF] = useState({ shift: shifts.length === 1 ? shifts[0] : '', meal: hasMeal, meal_pref: '一般 Normal', parking: false, vehicle_no: '', park_from: op.muster_time || '', park_to: op.dismiss_time || '', overnight: false, transport: trOpts[0], remarks: '' });
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
   const set = (k: string, v: unknown) => setF((p) => ({ ...p, [k]: v }));
@@ -79,8 +94,8 @@ function RegisterForm({ op, onDone }: { op: Operation; onDone: (r: Registration)
         </fieldset>
       )}
       <div className="grid gap-3 sm:grid-cols-2">
-        <div>
-          <span className="label">膳食 Meal</span>
+        {hasMeal ? <div>
+          <span className="label">膳食 Meal（{zh(op.meal_mode)}）</span>
           <label className="flex items-center gap-2 text-sm">
             <input type="checkbox" checked={f.meal} onChange={(e) => set('meal', e.target.checked)} data-testid="checkbox-meal" /> 需要膳食
           </label>
@@ -89,11 +104,11 @@ function RegisterForm({ op, onDone }: { op: Operation; onDone: (r: Registration)
               {['一般 Normal', '素食 Vegetarian', '不吃牛 No Beef', '清真 Halal', '其他（見備註）Others'].map((x) => <option key={x}>{x}</option>)}
             </select>
           )}
-        </div>
+        </div> : <div><span className="label">膳食 Meal</span><p className="text-sm text-slate-600">{op.meal_mode ? zh(op.meal_mode) : '—'}</p></div>}
         <div>
           <span className="label">交通 Transport</span>
           <select className="input" value={f.transport} onChange={(e) => set('transport', e.target.value)} data-testid="select-transport">
-            {['自行前往 Self', '駕駛私家車 Private Car', '需要接載 Pick-up', '公共交通 Public Transport'].map((x) => <option key={x}>{x}</option>)}
+            {trOpts.map((x) => <option key={x}>{x}</option>)}
           </select>
         </div>
         <div className="sm:col-span-2">
@@ -112,7 +127,7 @@ function RegisterForm({ op, onDone }: { op: Operation; onDone: (r: Registration)
         {op.overnight_allowed === 'Y' && (
           <div className="sm:col-span-2">
             <label className="flex items-center gap-2 text-sm">
-              <input type="checkbox" checked={f.overnight} onChange={(e) => set('overnight', e.target.checked)} data-testid="checkbox-overnight" /> 需要夜間逗留 Overnight Stay（{op.overnight_location || op.rest_area || '指定地點'}）
+              <input type="checkbox" checked={f.overnight} onChange={(e) => set('overnight', e.target.checked)} data-testid="checkbox-overnight" /> 需要夜間逗留 Overnight Stay（{op.overnight_location || '指定地點'}）
             </label>
           </div>
         )}
