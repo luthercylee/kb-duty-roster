@@ -15,6 +15,7 @@ const EMPTY_OP: Partial<Operation> = {
 
 /** 分隊名額設定 Platoon quota editor */
 function QuotaEditor({ f, set }: { f: Partial<Operation>; set: (k: keyof Operation, v: string) => void }) {
+  const need = Math.floor(Number(f.manpower || 0));
   const sum = (kind: 'main' | 'reserve') => QUOTA_PLATOONS.reduce((a, p) => a + Number(f[qKey(p, kind)] || 0), 0);
   return (
     <div className="sm:col-span-2">
@@ -33,12 +34,17 @@ function QuotaEditor({ f, set }: { f: Partial<Operation>; set: (k: keyof Operati
                 ))}
               </tr>
             ))}
-            <tr className="bg-slate-50 font-semibold"><td className="td">合計 Total</td><td className="td" data-testid="text-quota-main-total">{sum('main')}</td><td className="td">{sum('reserve')}</td></tr>
+            <tr className="bg-slate-50 font-semibold"><td className="td">合計 Total</td><td className="td" data-testid="text-quota-main-total">{sum('main')} / {need || '—'}</td><td className="td">{sum('reserve')}</td></tr>
           </tbody>
         </table>
       </div>
+      {hasQuota(f) && (
+        sum('main') === need && need > 0
+          ? <p className="mt-1 text-xs font-medium text-emerald-700" data-testid="text-quota-check">正選總和 {sum('main')} 人，等於所需人數 {need} 人。</p>
+          : <p className="mt-1 text-xs font-medium text-red-600" data-testid="text-quota-check">{need ? `正選總和 ${sum('main')} 人，與所需人數 ${need} 人不符（${sum('main') > need ? '多' : '差'} ${Math.abs(sum('main') - need)} 人）。` : '請先填寫所需人數。'}</p>
+      )}
       <p className="mt-1 text-xs text-slate-500">
-        設定任何分隊名額後，系統按分隊編配：先填正選，額滿轉後備，後備亦滿則不接受報名。正選有人退出時，同分隊後備按報名先後自動補上。名額為 0 的分隊不能報名；KB0 指揮層不受分隊名額限制。全部留空則按「所需人數」計算。
+        設定任何分隊名額後，系統按分隊編配：先填正選，額滿轉後備，後備亦滿則不接受報名。正選有人退出時，同分隊後備按報名先後自動補上。名額為 0 的分隊不能報名；KB0 指揮層不受分隊名額限制。全部留空則按「所需人數」計算。各分隊正選總和必須等於所需人數，否則不能儲存。
       </p>
     </div>
   );
@@ -61,6 +67,11 @@ function OpForm({ initial, onSaved }: { initial: Partial<Operation>; onSaved: (o
   const submit = async (e: React.FormEvent) => {
     e.preventDefault(); setErr('');
     if (!f.title || !f.date || !f.muster_time) return setErr('請填寫行動名稱、日期及集合時間');
+    if (hasQuota(f)) {
+      const total = QUOTA_PLATOONS.reduce((a, p) => a + Number(f[qKey(p, 'main')] || 0), 0);
+      const need = Math.floor(Number(f.manpower || 0));
+      if (total !== need) return setErr(`各分隊正選總和（${total}）必須等於所需人數（${need || '未填'}）`);
+    }
     setBusy(true);
     try { onSaved(await call<Operation>('admin.saveOperation', { op: f })); }
     catch (x) { setErr((x as Error).message); }
@@ -104,13 +115,10 @@ function OpForm({ initial, onSaved }: { initial: Partial<Operation>; onSaved: (o
         </div>
       </>}
       <H t="人手及報名 Manpower & Registration" />
+      <F label="所需人數 Manpower（0 = 不設上限）">{inp('manpower', { type: 'number', min: 0 })}</F>
+      <div className="hidden sm:block" />
       <h4 className="text-xs font-semibold text-slate-600 sm:col-span-2">分隊名額 Platoon Quota</h4>
       <QuotaEditor f={f} set={(k, v) => setF((p) => ({ ...p, [k]: v }))} />
-      <F label={hasQuota(f) ? '所需人數 Manpower（按分隊正選自動計算）' : '所需人數 Manpower（0 = 不設上限）'}>
-        {hasQuota(f)
-          ? <input className="input bg-slate-50" readOnly value={QUOTA_PLATOONS.reduce((a, p) => a + Number(f[qKey(p, 'main')] || 0), 0)} data-testid="input-op-manpower" />
-          : inp('manpower', { type: 'number', min: 0 })}
-      </F>
       <F label="更次 Shifts（逗號分隔）">{inp('shifts', { placeholder: '全更,上半更,下半更' })}</F>
       <F label="資格要求 Qualifications">{inp('qualifications', { placeholder: 'First Aid、Chain Saw…' })}</F>
       <F label="報名截止 Deadline">{inp('deadline', { type: 'datetime-local' })}</F>

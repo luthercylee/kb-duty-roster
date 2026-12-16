@@ -419,7 +419,9 @@ function adminSaveOperation_(s, op) {
   if (hasQuota_(rec)) {
     var total = 0;
     QUOTA_PLATOONS.forEach(function (p) { total += quotaOf_(rec, p).main; });
-    rec.manpower = String(total);
+    var need = Math.floor(Number(rec.manpower || 0));
+    if (!need) throw new Error('設定分隊名額時，請先填寫所需人數 Manpower is required');
+    if (total !== need) throw new Error('各分隊正選總和（' + total + '）必須等於所需人數（' + need + '）Main quota total must equal manpower');
   }
   if (cur) {
     rec.id = cur.id; rec.created_by = cur.created_by; rec.created_at = cur.created_at;
