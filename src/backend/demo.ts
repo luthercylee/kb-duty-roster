@@ -39,6 +39,19 @@ export function createDemoBackend() {
       assembly_point: '九龍區總部', location: '九龍區總部', map_url: '', manpower: '6', shifts: '日更 Day', meals: '提供早午晚膳',
       rest_area: '', oic: 'PC-1', contact: 'PC-1 陳大文', deadline: `${addDays(8)}T18:00`, approval: 'manual' },
   ];
-  ops.forEach((op) => gas.call({ action: 'admin.saveOperation', token: admin, op }));
+  const saved = ops.map((op) => gas.call({ action: 'admin.saveOperation', token: admin, op }).data);
+  // 示範報名：颱風當值有泊車及夜間逗留申請
+  const ty = saved[1];
+  if (!ty?.id) console.warn('demo seed op', JSON.stringify(saved));
+  if (ty?.id) {
+    const reg = (cas: string, pin: string, extra: Record<string, unknown>) => {
+      const t = gas.call({ action: 'login', cas_no: cas, pin }).data?.token;
+      const r = t ? gas.call({ action: 'register', token: t, op_id: ty.id, shift: '日更 Day', transport: '駕駛私家車 Private Car', ...extra }) : { ok: false, error: 'login' };
+      if (!r.ok) console.warn('demo seed', cas, r.error);
+    };
+    reg('90201', '21', { parking: true, vehicle_no: 'KB2021', vehicle_type: '私家車', contact_phone: '91230001', park_from: '07:30', park_to: '20:30', overnight: true });
+    reg('90301', '31', { parking: true, vehicle_no: 'MC331', vehicle_type: '電單車', contact_phone: '61230002', park_from: '07:30', park_to: '20:30' });
+    reg('90401', '41', { overnight: true });
+  }
   return gas;
 }

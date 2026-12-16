@@ -36,6 +36,7 @@ export interface Registration {
   remarks: string; status: string; attendance: string; check_in: string; check_out: string;
   admin_remarks: string; created_at: string; updated_at: string;
   park_from: string; park_to: string; overnight: string;
+  vehicle_type?: string; contact_phone?: string; park_status?: string; overnight_status?: string;
   op?: Partial<Operation>;
 }
 export interface Member {
@@ -141,3 +142,6 @@ export const zh = (s?: string) => (s || '').split(' ')[0];
 // 長官職級 Officer grades（實力 = 長官 + 隊員）
 export const OFFICER_RANKS = ['IV', 'SIV', 'V', 'SV', 'VI'];
 export const isOfficer = (rank?: string) => OFFICER_RANKS.includes((rank || '').trim().toUpperCase());
+
+export const PARK_STATUS: Record<string, string> = { '': '待處理 Pending', support: '長官支持（已遞交）', no_support: '長官不支持', approved: '總部已批 Approved', rejected: '總部不批 Rejected' };
+export const OVN_STATUS: Record<string, string> = { '': '待處理 Pending', approved: '已批 Approved', rejected: '不批 Rejected' };

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { call, fmtDate, fmtDT, mealProvided, splitList, splitShifts, transportProvided, zh, STATUS_LABEL, OP_STATUS, type MyQuota, type Operation, type Registration, type User } from './api';
+import { call, fmtDate, fmtDT, mealProvided, splitList, splitShifts, transportProvided, zh, STATUS_LABEL, OP_STATUS, PARK_STATUS, OVN_STATUS, type MyQuota, type Operation, type Registration, type User } from './api';
 import { Badge, Empty, ErrorBox, Info, Modal, Spinner, Tabs } from './ui';
 
 function Sec({ t, children }: { t: string; children: React.ReactNode }) {
@@ -64,7 +64,7 @@ function RegisterForm({ op, onDone }: { op: Operation; onDone: (r: Registration)
   const shifts = splitShifts(op.shifts);
   const hasMeal = mealProvided(op), hasTr = transportProvided(op);
   const trOpts = hasTr ? ['乘坐接送車 Pick-up', '自行前往 Self', '駕駛私家車 Private Car'] : ['自行前往 Self', '駕駛私家車 Private Car', '公共交通 Public Transport'];
-  const [f, setF] = useState({ shift: shifts.length === 1 ? shifts[0] : '', meal: hasMeal, meal_pref: '一般 Normal', parking: false, vehicle_no: '', park_from: op.muster_time || '', park_to: op.dismiss_time || '', overnight: false, transport: trOpts[0], remarks: '' });
+  const [f, setF] = useState({ shift: shifts.length === 1 ? shifts[0] : '', meal: hasMeal, meal_pref: '一般 Normal', parking: false, vehicle_no: '', vehicle_type: '私家車', vehicle_other: '', contact_phone: '', park_from: op.muster_time || '', park_to: op.dismiss_time || '', overnight: false, transport: trOpts[0], remarks: '' });
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
   const set = (k: string, v: unknown) => setF((p) => ({ ...p, [k]: v }));
@@ -73,8 +73,12 @@ function RegisterForm({ op, onDone }: { op: Operation; onDone: (r: Registration)
     setErr('');
     if (shifts.length && !f.shift) return setErr('請選擇更次 Please select a shift');
     if (f.parking && !f.vehicle_no.trim()) return setErr('請填寫車牌號碼 Vehicle No.');
+    if (f.parking && !/^[2-9]\d{7}$/.test(f.contact_phone.replace(/\s/g, ''))) return setErr('泊車申請須填寫 8 位聯絡電話 Contact Phone');
+    if (f.parking && f.vehicle_type === '其他' && !f.vehicle_other.trim()) return setErr('請說明車種 Vehicle Type');
     setBusy(true);
-    try { onDone(await call<Registration>('register', { op_id: op.id, ...f })); }
+    const { vehicle_other, ...rest } = f;
+    const vehicle_type = f.vehicle_type === '其他' ? `其他：${vehicle_other.trim()}` : f.vehicle_type;
+    try { onDone(await call<Registration>('register', { op_id: op.id, ...rest, vehicle_type })); }
     catch (x) { setErr((x as Error).message); }
     finally { setBusy(false); }
   };
@@ -118,9 +122,16 @@ function RegisterForm({ op, onDone }: { op: Operation; onDone: (r: Registration)
           {f.parking && (
             <div className="mt-2 grid grid-cols-2 gap-2">
               <input className="input col-span-2 uppercase" placeholder="車牌號碼 Vehicle No.（例：AB1234）" value={f.vehicle_no} onChange={(e) => set('vehicle_no', e.target.value)} data-testid="input-vehicle" />
+              <label><span className="label">車種 Vehicle Type</span>
+                <select className="input" value={f.vehicle_type} onChange={(e) => set('vehicle_type', e.target.value)} data-testid="select-vehicle-type">
+                  {['私家車', '電單車', '其他'].map((x) => <option key={x}>{x}</option>)}
+                </select></label>
+              <label><span className="label">聯絡電話 Contact Phone *</span>
+                <input className="input" inputMode="numeric" maxLength={9} placeholder="8 位數字" value={f.contact_phone} onChange={(e) => set('contact_phone', e.target.value)} data-testid="input-contact-phone" /></label>
+              {f.vehicle_type === '其他' && <input className="input col-span-2" placeholder="請說明車種（例：客貨車）" value={f.vehicle_other} onChange={(e) => set('vehicle_other', e.target.value)} data-testid="input-vehicle-other" />}
               <label><span className="label">泊車由 From</span><input type="time" className="input" value={f.park_from} onChange={(e) => set('park_from', e.target.value)} data-testid="input-park-from" /></label>
               <label><span className="label">至 To</span><input type="time" className="input" value={f.park_to} onChange={(e) => set('park_to', e.target.value)} data-testid="input-park-to" /></label>
-              <p className="col-span-2 text-xs text-slate-500">泊車須經直屬長官審核及總部批准，未獲批准前不可駛入或停泊。</p>
+              <p className="col-span-2 text-xs text-slate-500">泊車須經直屬長官審核及總部批准，未獲批准前不可駛入或停泊。須持有有效車輛牌照及第三者保險；總部不設通宵泊車。電話只用作是次泊車申請（個人資料（私隱）條例 PDPO）。</p>
             </div>
           )}
         </div>
@@ -262,6 +273,8 @@ function MyDuties({ refreshKey }: { refreshKey: number }) {
                 <h3 className="font-semibold text-navy-800">{r.op?.title}</h3>
                 <p className="mt-1 text-sm text-slate-600">{fmtDate(r.op?.date || '')} · {r.op?.muster_time}–{r.op?.dismiss_time} · {r.shift || '—'}</p>
                 <p className="text-sm text-slate-600">地點 {r.op?.assembly_point || r.op?.location}</p>
+                {r.parking === 'Y' && <p className="text-sm text-slate-600" data-testid={`text-park-status-${r.id}`}>泊車 {r.vehicle_no}：<b>{PARK_STATUS[r.park_status || '']}</b>{r.park_status !== 'approved' && '（未獲批前請勿駛入總部）'}</p>}
+                {r.overnight === 'Y' && <p className="text-sm text-slate-600" data-testid={`text-ovn-status-${r.id}`}>夜間逗留：<b>{OVN_STATUS[r.overnight_status || '']}</b></p>}
                 <p className="mt-1 font-mono text-xs text-slate-400">#{r.id}</p>
               </div>
               <Badge cls={STATUS_LABEL[r.status]?.cls}>{STATUS_LABEL[r.status]?.zh}</Badge>

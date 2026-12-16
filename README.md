@@ -122,3 +122,12 @@ VITE_API_URL=https://script.google.com/macros/s/xxx/exec npm run dev   # 連接�
 4. **報名截止**：系統自動正式輸出人手，正選有空缺就由後備補上，然後生成 Nominal Roll。
 5. **WhatsApp 提示**（按中隊格式：‼️標題、日期、地點、性質、時間、集合、制服、膳食、OIC、2nd IC、實力「長官+隊員」、人員名單）：一鍵生成三種文字，分別係招募通告、正式名單同行動前提示，可以複製或者直接用 WhatsApp 傳送。
 6. **報告**（待模版）：夜間逗留申請、泊車申請、中隊行動訓令。
+
+## 泊車／夜間逗留申請 Parking & Overnight Forms
+
+後台「行動管理 → 泊車／夜間逗留申請」：
+
+- **臨時泊車 (Annex C)**：隊員報名時填寫車牌、車種及 8 位聯絡電話。系統按總部規則提示（最少 3 個工作天前、不多於一個月、辦公時間須特別批准、凌晨或跨夜不設泊車、星期二晚無私家車位）。長官資料（乙部）只存於瀏覽器。每人生成一份 Word，多於一份會打包成 ZIP，另附電郵草稿至 aco-go5@cas.gov.hk。狀態分為：待處理、長官支持（已遞交）、長官不支持、總部已批、總部不批。隊員可在「我的報更」查看。
+- **夜間逗留（附件一）**：自動填寫申請人、原因、日期、時段及人員名單，每表 20 人，多於 20 人時自動分表。狀態分為：待處理、已批、不批。
+- 範本：`templates-src/`（總部原檔）→ `python3 scripts/prepare_templates.py` → `public/templates/`。總部更新表格時，換上新原檔再執行一次即可。
+- 升級：貼上新 Code.gs，重新執行 `setup()`（Registrations 會新增 vehicle_type、contact_phone、park_status、overnight_status 四欄），然後部署新版本。

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import * as XLSX from 'xlsx';
 import { call, DRESS_EXTRAS, fmtDate, fmtDT, hasQuota, MEAL_MODES, parseOrder, splitList, TRANSPORT_MODES, transportProvided, UNIFORMS, zh, type FinalizeResult, OP_STATUS, OP_TYPES, PLATOONS, qKey, QUOTA_PLATOONS, splitShifts, STATUS_LABEL, type Member, type Operation, type Registration, type User } from './api';
 import { OpDetails } from './Member';
+import FormsPanel from './FormsPanel';
 import Reports, { nominalRollRows } from './Reports';
 import { waRecruit, waReminder, waRoster } from './whatsapp';
 import { Badge, ConfirmDelete, Empty, ErrorBox, Modal, Spinner, Tabs, exportXlsx } from './ui';
@@ -270,7 +271,7 @@ function RegRow({ r, onSaved, canEdit, canDelete }: { r: Registration; onSaved: 
       <td className="td whitespace-nowrap font-medium">{r.name}<div className="text-xs font-normal text-slate-500">{r.title}</div></td>
       <td className="td whitespace-nowrap">{r.shift}</td>
       <td className="td whitespace-nowrap text-xs">{r.meal === 'Y' ? r.meal_pref || '需要' : '—'}</td>
-      <td className="td whitespace-nowrap text-xs">{r.parking === 'Y' ? <>{r.vehicle_no}<div className="text-slate-500">{r.park_from}–{r.park_to}</div></> : '—'}<div className="text-slate-500">{r.transport}</div>{r.overnight === 'Y' && <div className="font-medium text-navy-700">夜間逗留</div>}</td>
+      <td className="td whitespace-nowrap text-xs">{r.parking === 'Y' ? <>{r.vehicle_no}{r.vehicle_type && r.vehicle_type !== '私家車' ? `（${r.vehicle_type}）` : ''}<div className="text-slate-500">{r.park_from}–{r.park_to}</div></> : '—'}<div className="text-slate-500">{r.transport}</div>{r.overnight === 'Y' && <div className="font-medium text-navy-700">夜間逗留</div>}</td>
       <td className="td min-w-[8rem] text-xs text-slate-600">{r.remarks}</td>
       <td className="td">
         <select className="input !w-28 py-1" value={p.status} disabled={!canEdit} onChange={(e) => setP({ ...p, status: e.target.value })} data-testid={`select-status-${r.id}`}>
@@ -354,6 +355,7 @@ function OpManage({ op, user, onBack, onEdit, onChanged }: { op: Operation; user
   const [showInfo, setShowInfo] = useState(false);
   const [del, setDel] = useState(false);
   const [wa, setWa] = useState(false);
+  const [forms, setForms] = useState(false);
   const [fin, setFin] = useState<'' | 'ask' | 'busy' | FinalizeResult>('');
   const [finErr, setFinErr] = useState('');
   const doFinalize = async () => {
@@ -381,6 +383,7 @@ function OpManage({ op, user, onBack, onEdit, onChanged }: { op: Operation; user
         {isAdmin && <button className="btn-outline" onClick={onEdit} data-testid="button-edit-op">修改</button>}
         <button className="btn-outline" onClick={exportRoll} disabled={!regs} data-testid="button-export-roll">匯出 Nominal Roll</button>
         <button className="btn-outline" onClick={() => setWa(true)} disabled={!regs} data-testid="button-whatsapp">WhatsApp 提示</button>
+        <button className="btn-outline" onClick={() => setForms(true)} disabled={!regs} data-testid="button-forms">泊車／夜間逗留申請</button>
         {isAdmin && op.status !== 'cancelled' && <button className="btn-accent" onClick={() => setFin('ask')} data-testid="button-finalize">{op.finalized_at ? '重新正式輸出' : '正式輸出人手'}</button>}
         {isAdmin && <button className="rounded-md border border-red-300 px-3 py-2 text-sm font-medium text-red-700 hover:bg-red-50" onClick={() => setDel(true)} data-testid="button-delete-op">刪除更份</button>}
       </div>
@@ -413,6 +416,7 @@ function OpManage({ op, user, onBack, onEdit, onChanged }: { op: Operation; user
           </table>
         </div>
       )}
+      {forms && regs && <FormsPanel op={op} regs={regs} onClose={() => setForms(false)} onSaved={load} />}
       {wa && regs && <WhatsAppPanel op={op} regs={regs} onClose={() => setWa(false)} />}
       {fin && (
         <Modal title="正式輸出人手 Finalize Manpower" onClose={() => fin !== 'busy' && setFin('')}>

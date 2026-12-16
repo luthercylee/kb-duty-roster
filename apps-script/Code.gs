@@ -23,7 +23,8 @@ var SHEETS = {
     'op_start', 'deputy', 'uniform', 'dress_extras', 'meal_mode', 'transport_mode', 'pickup_point', 'pickup_time', 'vehicles', 'stand_down'],
   Registrations: ['id', 'op_id', 'cas_no', 'name', 'rank', 'title', 'platoon', 'shift', 'meal', 'meal_pref', 'parking',
     'vehicle_no', 'transport', 'remarks', 'status', 'attendance', 'check_in', 'check_out', 'admin_remarks',
-    'created_at', 'updated_at', 'park_from', 'park_to', 'overnight'],
+    'created_at', 'updated_at', 'park_from', 'park_to', 'overnight',
+    'vehicle_type', 'contact_phone', 'park_status', 'overnight_status'],
   Log: ['ts', 'cas_no', 'action', 'detail']
 };
 
@@ -331,6 +332,7 @@ function register_(s, req) {
   var shift = str_(req.shift);
   if (shifts.length && shifts.indexOf(shift) < 0) throw new Error('請選擇更次 Please select a shift');
   if (req.parking && !str_(req.vehicle_no)) throw new Error('請填寫車牌號碼 Vehicle No.');
+  if (req.parking && !/^[2-9]\d{7}$/.test(str_(req.contact_phone).replace(/\s/g, ''))) throw new Error('泊車申請須填寫 8 位聯絡電話 Contact Phone');
   if (req.overnight && op.overnight_allowed !== 'Y') throw new Error('此行動不設夜間逗留 Overnight stay not available');
   var reg = {
     id: uuid_().slice(0, 8).toUpperCase(),
@@ -343,7 +345,10 @@ function register_(s, req) {
     created_at: now_(), updated_at: now_(),
     park_from: req.parking ? (str_(req.park_from) || op.muster_time) : '',
     park_to: req.parking ? (str_(req.park_to) || op.dismiss_time) : '',
-    overnight: req.overnight ? 'Y' : 'N'
+    overnight: req.overnight ? 'Y' : 'N',
+    vehicle_type: req.parking ? (str_(req.vehicle_type) || '私家車') : '',
+    contact_phone: req.parking ? str_(req.contact_phone).replace(/\s/g, '') : '',
+    park_status: '', overnight_status: ''
   };
   append_('Registrations', reg);
   log_(s.cas_no, 'register', op.id + ' ' + reg.id + ' ' + reg.status);
@@ -576,7 +581,7 @@ function adminListRegistrations_(opId) {
 function adminUpdateRegistration_(s, regId, patch) {
   var r = readTable_('Registrations').filter(function (x) { return x.id === regId; })[0];
   if (!r) throw new Error('找不到報名紀錄');
-  var allowed = ['status', 'attendance', 'check_in', 'check_out', 'admin_remarks', 'shift', 'meal', 'meal_pref', 'parking', 'vehicle_no', 'transport', 'park_from', 'park_to', 'overnight'];
+  var allowed = ['status', 'attendance', 'check_in', 'check_out', 'admin_remarks', 'shift', 'meal', 'meal_pref', 'parking', 'vehicle_no', 'transport', 'park_from', 'park_to', 'overnight', 'vehicle_type', 'contact_phone', 'park_status', 'overnight_status'];
   allowed.forEach(function (k) { if (patch[k] !== undefined) r[k] = str_(patch[k]); });
   r.updated_at = now_();
   update_('Registrations', r._row, r);
@@ -599,7 +604,10 @@ function adminAddRegistration_(s, req) {
     remarks: '', status: str_(req.status) || 'confirmed', attendance: '', check_in: '', check_out: '',
     admin_remarks: '由後台加入 Added by ' + s.cas_no, created_at: now_(), updated_at: now_(),
     park_from: req.parking ? (str_(req.park_from) || op.muster_time) : '', park_to: req.parking ? (str_(req.park_to) || op.dismiss_time) : '',
-    overnight: req.overnight ? 'Y' : 'N'
+    overnight: req.overnight ? 'Y' : 'N',
+    vehicle_type: req.parking ? (str_(req.vehicle_type) || '私家車') : '',
+    contact_phone: req.parking ? str_(req.contact_phone).replace(/\s/g, '') : '',
+    park_status: '', overnight_status: ''
   };
   append_('Registrations', reg);
   log_(s.cas_no, 'addReg', op.id + ' ' + cas);
