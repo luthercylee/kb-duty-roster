@@ -29,7 +29,8 @@ export function OpDetails({ op }: { op: Partial<Operation> }) {
           <Info label="食 Meals" value={op.meals} />
           <Info label="住 Rest Area" value={op.rest_area} />
           <Info label="行 Transport" value={op.transport} />
-          <Info label="泊車 Parking" value={op.parking} />
+          <Info label="泊車 Parking" value={[op.parking, op.parking_location && `泊車地點：${op.parking_location}`].filter(Boolean).join('\n')} />
+          {op.overnight_allowed === 'Y' && <Info label="夜間逗留" value={`可申請 Overnight stay：${op.overnight_location || op.rest_area || ''}${op.overnight_from ? `（${op.overnight_from}–${op.overnight_to}）` : ''}`} />}
         </dl>
       </section>
       <section>
@@ -48,7 +49,7 @@ export function OpDetails({ op }: { op: Partial<Operation> }) {
 
 function RegisterForm({ op, onDone }: { op: Operation; onDone: (r: Registration) => void }) {
   const shifts = splitShifts(op.shifts);
-  const [f, setF] = useState({ shift: shifts.length === 1 ? shifts[0] : '', meal: true, meal_pref: '一般 Normal', parking: false, vehicle_no: '', transport: '自行前往 Self', remarks: '' });
+  const [f, setF] = useState({ shift: shifts.length === 1 ? shifts[0] : '', meal: true, meal_pref: '一般 Normal', parking: false, vehicle_no: '', park_from: op.muster_time || '', park_to: op.dismiss_time || '', overnight: false, transport: '自行前往 Self', remarks: '' });
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
   const set = (k: string, v: unknown) => setF((p) => ({ ...p, [k]: v }));
@@ -100,9 +101,21 @@ function RegisterForm({ op, onDone }: { op: Operation; onDone: (r: Registration)
             <input type="checkbox" checked={f.parking} onChange={(e) => set('parking', e.target.checked)} data-testid="checkbox-parking" /> 需要申請臨時泊車 Temporary Parking
           </label>
           {f.parking && (
-            <input className="input mt-2 uppercase" placeholder="車牌號碼 Vehicle No.（例：AB1234）" value={f.vehicle_no} onChange={(e) => set('vehicle_no', e.target.value)} data-testid="input-vehicle" />
+            <div className="mt-2 grid grid-cols-2 gap-2">
+              <input className="input col-span-2 uppercase" placeholder="車牌號碼 Vehicle No.（例：AB1234）" value={f.vehicle_no} onChange={(e) => set('vehicle_no', e.target.value)} data-testid="input-vehicle" />
+              <label><span className="label">泊車由 From</span><input type="time" className="input" value={f.park_from} onChange={(e) => set('park_from', e.target.value)} data-testid="input-park-from" /></label>
+              <label><span className="label">至 To</span><input type="time" className="input" value={f.park_to} onChange={(e) => set('park_to', e.target.value)} data-testid="input-park-to" /></label>
+              <p className="col-span-2 text-xs text-slate-500">泊車須經直屬長官審核及總部批准，未獲批准前不可駛入或停泊。</p>
+            </div>
           )}
         </div>
+        {op.overnight_allowed === 'Y' && (
+          <div className="sm:col-span-2">
+            <label className="flex items-center gap-2 text-sm">
+              <input type="checkbox" checked={f.overnight} onChange={(e) => set('overnight', e.target.checked)} data-testid="checkbox-overnight" /> 需要夜間逗留 Overnight Stay（{op.overnight_location || op.rest_area || '指定地點'}）
+            </label>
+          </div>
+        )}
         <div className="sm:col-span-2">
           <label className="label" htmlFor="remarks">備註 Remarks</label>
           <textarea id="remarks" rows={2} maxLength={300} className="input" value={f.remarks} onChange={(e) => set('remarks', e.target.value)} placeholder="例如：遲到時間、特別需要" data-testid="input-remarks" />

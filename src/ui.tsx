@@ -1,4 +1,4 @@
-import { useEffect, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import * as XLSX from 'xlsx';
 
 export function Badge({ cls, children }: { cls: string; children: ReactNode }) {
@@ -85,4 +85,37 @@ export function exportXlsx(filename: string, sheets: { name: string; rows: (stri
     XLSX.utils.book_append_sheet(wb, ws, s.name.slice(0, 31));
   });
   XLSX.writeFile(wb, filename);
+}
+
+/** 刪除確認：必須輸入 Delete 才可刪除 Type-to-confirm delete dialog */
+export function ConfirmDelete({ title, detail, onConfirm, onClose }: { title: string; detail: ReactNode; onConfirm: (confirm: string) => Promise<void>; onClose: () => void }) {
+  const [text, setText] = useState('');
+  const [err, setErr] = useState('');
+  const [busy, setBusy] = useState(false);
+  const ok = text === 'Delete';
+  const go = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!ok) return;
+    setBusy(true); setErr('');
+    try { await onConfirm(text); } catch (x) { setErr((x as Error).message); setBusy(false); }
+  };
+  return (
+    <Modal title={title} onClose={() => !busy && onClose()}>
+      <form onSubmit={go} className="space-y-3">
+        <div className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800" role="alert">
+          <p className="font-semibold">警告 Warning：刪除後不能復原 This cannot be undone.</p>
+          <div className="mt-1 text-red-700">{detail}</div>
+        </div>
+        <label className="block">
+          <span className="label">請輸入 <b className="font-mono text-red-700">Delete</b> 以確認刪除</span>
+          <input className="input font-mono" value={text} onChange={(e) => setText(e.target.value)} autoFocus autoComplete="off" autoCapitalize="off" spellCheck={false} placeholder="Delete" data-testid="input-confirm-delete" />
+        </label>
+        <ErrorBox msg={err} />
+        <div className="flex gap-2">
+          <button type="button" className="btn-outline flex-1" onClick={onClose} disabled={busy} data-testid="button-cancel-delete">取消 Cancel</button>
+          <button className="flex-1 rounded-md bg-red-600 px-3 py-2 text-sm font-semibold text-white hover:bg-red-700 disabled:cursor-not-allowed disabled:opacity-40" disabled={!ok || busy} data-testid="button-confirm-delete">{busy ? '刪除中…' : '確認刪除 Delete'}</button>
+        </div>
+      </form>
+    </Modal>
+  );
 }

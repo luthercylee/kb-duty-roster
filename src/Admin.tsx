@@ -3,12 +3,13 @@ import * as XLSX from 'xlsx';
 import { call, fmtDate, fmtDT, OP_STATUS, OP_TYPES, PLATOONS, splitShifts, STATUS_LABEL, type Member, type Operation, type Registration, type User } from './api';
 import { OpDetails } from './Member';
 import Reports, { nominalRollRows } from './Reports';
-import { Badge, Empty, ErrorBox, Modal, Spinner, Tabs, exportXlsx } from './ui';
+import { Badge, ConfirmDelete, Empty, ErrorBox, Modal, Spinner, Tabs, exportXlsx } from './ui';
 
 const EMPTY_OP: Partial<Operation> = {
   title: '', type: OP_TYPES[0], date: '', muster_time: '', dismiss_time: '', assembly_point: '', location: '', map_url: '',
   dress_code: 'Working Dress 工作服', equipment: '', meals: '', rest_area: '', transport: '', parking: '', manpower: '',
   shifts: '', qualifications: '', oic: '', contact: '', deadline: '', approval: 'auto', status: 'open', remarks: '',
+  parking_location: '民安隊總部 CAS HQ', overnight_allowed: 'N', overnight_location: '', overnight_from: '', overnight_to: '',
 };
 
 function F({ label, children, span }: { label: string; children: React.ReactNode; span?: boolean }) {
@@ -57,6 +58,19 @@ function OpForm({ initial, onSaved }: { initial: Partial<Operation>; onSaved: (o
       <F label="住 Rest Area / Accommodation">{area('rest_area', '休息區、更衣、過夜安排')}</F>
       <F label="行 Transport">{area('transport', '接載點、交通安排')}</F>
       <F label="泊車 Parking">{area('parking', '臨時泊車安排、名額')}</F>
+      <F label="泊車地點 Parking Location">{inp('parking_location', { placeholder: '民安隊總部 CAS HQ' })}</F>
+      <F label="夜間逗留 Overnight Stay">
+        <select className="input" value={f.overnight_allowed} onChange={(e) => setF((p) => ({ ...p, overnight_allowed: e.target.value }))} data-testid="select-op-overnight">
+          <option value="N">不設 Not available</option><option value="Y">可申請 Available</option>
+        </select>
+      </F>
+      {f.overnight_allowed === 'Y' && <>
+        <F label="逗留地點 Overnight Location">{inp('overnight_location', { placeholder: '例：九龍區總部休息室' })}</F>
+        <div className="grid grid-cols-2 gap-2">
+          <F label="逗留由 From">{inp('overnight_from', { type: 'time' })}</F>
+          <F label="至翌日 To">{inp('overnight_to', { type: 'time' })}</F>
+        </div>
+      </>}
       <H t="人手及報名 Manpower & Registration" />
       <F label="所需人數 Manpower（0 = 不設上限）">{inp('manpower', { type: 'number', min: 0 })}</F>
       <F label="更次 Shifts（逗號分隔）">{inp('shifts', { placeholder: '全更,上半更,下半更' })}</F>
@@ -110,7 +124,8 @@ function AddReg({ op, onAdded }: { op: Operation; onAdded: () => void }) {
   );
 }
 
-function RegRow({ r, onSaved, canEdit }: { r: Registration; onSaved: () => void; canEdit: boolean }) {
+function RegRow({ r, onSaved, canEdit, canDelete }: { r: Registration; onSaved: () => void; canEdit: boolean; canDelete: boolean }) {
+  const [del, setDel] = useState(false);
   const [p, setP] = useState({ status: r.status, attendance: r.attendance, check_in: r.check_in, check_out: r.check_out, admin_remarks: r.admin_remarks });
   const [state, setState] = useState<'' | 'saving' | 'saved' | string>('');
   const dirty = p.status !== r.status || p.attendance !== r.attendance || p.check_in !== r.check_in || p.check_out !== r.check_out || p.admin_remarks !== r.admin_remarks;
@@ -127,7 +142,7 @@ function RegRow({ r, onSaved, canEdit }: { r: Registration; onSaved: () => void;
       <td className="td whitespace-nowrap font-medium">{r.name}<div className="text-xs font-normal text-slate-500">{r.title}</div></td>
       <td className="td whitespace-nowrap">{r.shift}</td>
       <td className="td whitespace-nowrap text-xs">{r.meal === 'Y' ? r.meal_pref || '需要' : '—'}</td>
-      <td className="td whitespace-nowrap text-xs">{r.parking === 'Y' ? r.vehicle_no : '—'}<div className="text-slate-500">{r.transport}</div></td>
+      <td className="td whitespace-nowrap text-xs">{r.parking === 'Y' ? <>{r.vehicle_no}<div className="text-slate-500">{r.park_from}–{r.park_to}</div></> : '—'}<div className="text-slate-500">{r.transport}</div>{r.overnight === 'Y' && <div className="font-medium text-navy-700">夜間逗留</div>}</td>
       <td className="td min-w-[8rem] text-xs text-slate-600">{r.remarks}</td>
       <td className="td">
         <select className="input !w-28 py-1" value={p.status} disabled={!canEdit} onChange={(e) => setP({ ...p, status: e.target.value })} data-testid={`select-status-${r.id}`}>
@@ -145,7 +160,13 @@ function RegRow({ r, onSaved, canEdit }: { r: Registration; onSaved: () => void;
       <td className="td whitespace-nowrap">
         {canEdit && <button className="btn-primary px-2.5 py-1" disabled={!dirty || state === 'saving'} onClick={save} data-testid={`button-save-reg-${r.id}`}>{state === 'saving' ? '…' : '儲存'}</button>}
         {state === 'saved' && !dirty && <span className="ml-1 text-xs text-emerald-600">✓</span>}
+        {canDelete && <button className="ml-1 rounded px-2 py-1 text-xs text-red-600 hover:bg-red-50" onClick={() => setDel(true)} data-testid={`button-delete-reg-${r.id}`}>刪除</button>}
         {state && !['saving', 'saved'].includes(state) && <div className="text-xs text-red-600">{state}</div>}
+        {del && (
+          <ConfirmDelete title="刪除報名 Delete Registration" onClose={() => setDel(false)}
+            detail={<>將刪除 {r.platoon} {r.rank} {r.name}（{r.cas_no}）{r.shift ? `「${r.shift}」` : ''}的報名紀錄。如只是隊員不出席，建議改用「狀態」或「出席」，保留紀錄作報表。</>}
+            onConfirm={async (c) => { await call('admin.deleteRegistration', { reg_id: r.id, confirm: c }); setDel(false); onSaved(); }} />
+        )}
       </td>
     </tr>
   );
@@ -156,6 +177,7 @@ function OpManage({ op, user, onBack, onEdit }: { op: Operation; user: User; onB
   const [err, setErr] = useState('');
   const [filter, setFilter] = useState('active');
   const [showInfo, setShowInfo] = useState(false);
+  const [del, setDel] = useState(false);
   const load = useCallback(() => { call<Registration[]>('admin.listRegistrations', { op_id: op.id }).then(setRegs).catch((e) => setErr(e.message)); }, [op.id]);
   useEffect(load, [load]);
   const list = useMemo(() => (regs || []).filter((r) => filter === 'all' || (filter === 'active' ? ['confirmed', 'pending', 'waitlist'].includes(r.status) : r.status === filter))
@@ -175,6 +197,7 @@ function OpManage({ op, user, onBack, onEdit }: { op: Operation; user: User; onB
         <button className="btn-outline" onClick={() => setShowInfo(true)}>行動資料</button>
         {isAdmin && <button className="btn-outline" onClick={onEdit} data-testid="button-edit-op">修改</button>}
         <button className="btn-outline" onClick={exportRoll} disabled={!regs} data-testid="button-export-roll">匯出 Nominal Roll</button>
+        {isAdmin && <button className="rounded-md border border-red-300 px-3 py-2 text-sm font-medium text-red-700 hover:bg-red-50" onClick={() => setDel(true)} data-testid="button-delete-op">刪除更份</button>}
       </div>
       <div className="card p-4">
         <p className="text-xs font-medium text-ember-700">{op.type}</p>
@@ -197,9 +220,14 @@ function OpManage({ op, user, onBack, onEdit }: { op: Operation; user: User; onB
         <div className="card overflow-x-auto">
           <table className="w-full border-collapse">
             <thead><tr>{['分隊', '職級', 'CAS No.', '姓名', '更次', '膳食', '泊車/交通', '備註', '狀態', '出席', '簽到', '簽退', '後台備註', ''].map((h) => <th key={h} className="th">{h}</th>)}</tr></thead>
-            <tbody>{list.map((r) => <RegRow key={r.id + r.updated_at} r={r} onSaved={load} canEdit />)}</tbody>
+            <tbody>{list.map((r) => <RegRow key={r.id + r.updated_at} r={r} onSaved={load} canEdit canDelete={isAdmin} />)}</tbody>
           </table>
         </div>
+      )}
+      {del && (
+        <ConfirmDelete title="刪除更份 Delete Operation" onClose={() => setDel(false)}
+          detail={<>將刪除「{op.title}」（{fmtDate(op.date)}，{op.id}）及其全部 <b>{regs ? regs.length : '…'}</b> 個報名紀錄。如行動取消，建議將狀態改為「已取消」，保留紀錄。</>}
+          onConfirm={async (c) => { await call('admin.deleteOperation', { op_id: op.id, confirm: c }); setDel(false); onBack(); }} />
       )}
       {showInfo && <Modal title={op.title} onClose={() => setShowInfo(false)}><OpDetails op={op} /></Modal>}
     </div>

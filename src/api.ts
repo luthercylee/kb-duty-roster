@@ -16,6 +16,7 @@ export interface Operation {
   meals: string; rest_area: string; transport: string; parking: string; manpower: string; shifts: string;
   qualifications: string; oic: string; contact: string; deadline: string; approval: string; status: string;
   remarks: string; created_by?: string; created_at?: string;
+  parking_location: string; overnight_allowed: string; overnight_location: string; overnight_from: string; overnight_to: string;
   counts?: Counts; my?: Registration | null; can_register?: boolean;
 }
 export interface Registration {
@@ -23,6 +24,7 @@ export interface Registration {
   shift: string; meal: string; meal_pref: string; parking: string; vehicle_no: string; transport: string;
   remarks: string; status: string; attendance: string; check_in: string; check_out: string;
   admin_remarks: string; created_at: string; updated_at: string;
+  park_from: string; park_to: string; overnight: string;
   op?: Partial<Operation>;
 }
 export interface Member {

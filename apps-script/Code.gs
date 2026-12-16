@@ -16,10 +16,11 @@ var SHEETS = {
   Members: ['cas_no', 'name', 'rank', 'title', 'platoon', 'gender', 'pin', 'role', 'admin_password', 'active', 'qualifications'],
   Operations: ['id', 'title', 'type', 'date', 'muster_time', 'dismiss_time', 'assembly_point', 'location', 'map_url',
     'dress_code', 'equipment', 'meals', 'rest_area', 'transport', 'parking', 'manpower', 'shifts', 'qualifications',
-    'oic', 'contact', 'deadline', 'approval', 'status', 'remarks', 'created_by', 'created_at'],
+    'oic', 'contact', 'deadline', 'approval', 'status', 'remarks', 'created_by', 'created_at',
+    'parking_location', 'overnight_allowed', 'overnight_location', 'overnight_from', 'overnight_to'],
   Registrations: ['id', 'op_id', 'cas_no', 'name', 'rank', 'title', 'platoon', 'shift', 'meal', 'meal_pref', 'parking',
     'vehicle_no', 'transport', 'remarks', 'status', 'attendance', 'check_in', 'check_out', 'admin_remarks',
-    'created_at', 'updated_at'],
+    'created_at', 'updated_at', 'park_from', 'park_to', 'overnight'],
   Log: ['ts', 'cas_no', 'action', 'detail']
 };
 
@@ -89,6 +90,8 @@ function handle_(req) {
     if (s.role !== 'admin') throw new Error('只限中隊管理員 Admin only');
     if (a === 'admin.saveOperation') return withLock_(function () { return adminSaveOperation_(s, req.op || {}); });
     if (a === 'admin.setOperationStatus') return withLock_(function () { return adminSetOperationStatus_(s, req.op_id, req.status); });
+    if (a === 'admin.deleteOperation') return withLock_(function () { return adminDeleteOperation_(s, req.op_id, req.confirm); });
+    if (a === 'admin.deleteRegistration') return withLock_(function () { return adminDeleteRegistration_(s, req.reg_id, req.confirm); });
     if (a === 'admin.importMembers') return withLock_(function () { return adminImportMembers_(s, req.members || []); });
   }
   throw new Error('未知操作 Unknown action: ' + a);
@@ -275,6 +278,8 @@ function register_(s, req) {
   var shifts = op.shifts ? op.shifts.split(/[,，\n]/).map(function (x) { return x.trim(); }).filter(String) : [];
   var shift = str_(req.shift);
   if (shifts.length && shifts.indexOf(shift) < 0) throw new Error('請選擇更次 Please select a shift');
+  if (req.parking && !str_(req.vehicle_no)) throw new Error('請填寫車牌號碼 Vehicle No.');
+  if (req.overnight && op.overnight_allowed !== 'Y') throw new Error('此行動不設夜間逗留 Overnight stay not available');
   var reg = {
     id: uuid_().slice(0, 8).toUpperCase(),
     op_id: op.id, cas_no: s.cas_no, name: s.name, rank: s.rank, title: s.title, platoon: s.platoon,
@@ -283,7 +288,10 @@ function register_(s, req) {
     parking: req.parking ? 'Y' : 'N', vehicle_no: str_(req.vehicle_no).toUpperCase(),
     transport: str_(req.transport), remarks: str_(req.remarks).slice(0, 300),
     status: decideStatus_(op, regs), attendance: '', check_in: '', check_out: '', admin_remarks: '',
-    created_at: now_(), updated_at: now_()
+    created_at: now_(), updated_at: now_(),
+    park_from: req.parking ? (str_(req.park_from) || op.muster_time) : '',
+    park_to: req.parking ? (str_(req.park_to) || op.dismiss_time) : '',
+    overnight: req.overnight ? 'Y' : 'N'
   };
   append_('Registrations', reg);
   log_(s.cas_no, 'register', op.id + ' ' + reg.id + ' ' + reg.status);
@@ -370,6 +378,41 @@ function adminSetOperationStatus_(s, id, status) {
   return true;
 }
 
+/* ---------- 刪除 Delete（須輸入 Delete 確認，不設備份，資料摘要寫入 Log） ---------- */
+function requireDeleteConfirm_(c) {
+  if (c !== 'Delete') throw new Error('請輸入 Delete 以確認刪除 Type "Delete" to confirm');
+}
+
+function deleteRows_(name, rows) {
+  var sh = sheet_(name);
+  rows.slice().sort(function (a, b) { return b - a; }).forEach(function (r) { sh.deleteRow(r); });
+}
+
+function adminDeleteOperation_(s, id, confirm) {
+  requireDeleteConfirm_(confirm);
+  var o = findOp_(id);
+  var regs = readTable_('Registrations').filter(function (r) { return r.op_id === id; });
+  deleteRows_('Registrations', regs.map(function (r) { return r._row; }));
+  deleteRows_('Operations', [o._row]);
+  log_(s.cas_no, 'deleteOperation', id + ' ' + o.date + ' ' + o.title + '（連 ' + regs.length + ' 個報名 registrations）');
+  return { deleted: id, registrations: regs.length };
+}
+
+function adminDeleteRegistration_(s, regId, confirm) {
+  requireDeleteConfirm_(confirm);
+  var r = readTable_('Registrations').filter(function (x) { return x.id === regId; })[0];
+  if (!r) throw new Error('找不到報名紀錄 Registration not found');
+  deleteRows_('Registrations', [r._row]);
+  log_(s.cas_no, 'deleteRegistration', regId + ' ' + r.op_id + ' ' + r.cas_no + ' ' + r.name + ' ' + r.status);
+  var op = findOpSafe_(r.op_id);
+  if (op && (r.status === 'confirmed')) promoteWaitlist_(op);
+  return { deleted: regId };
+}
+
+function findOpSafe_(id) {
+  try { return findOp_(id); } catch (e) { return null; }
+}
+
 function adminListRegistrations_(opId) {
   return readTable_('Registrations').filter(function (r) { return r.op_id === opId; })
     .map(function (r) { return pick_(r, REG_FIELDS); })
@@ -379,7 +422,7 @@ function adminListRegistrations_(opId) {
 function adminUpdateRegistration_(s, regId, patch) {
   var r = readTable_('Registrations').filter(function (x) { return x.id === regId; })[0];
   if (!r) throw new Error('找不到報名紀錄');
-  var allowed = ['status', 'attendance', 'check_in', 'check_out', 'admin_remarks', 'shift', 'meal', 'meal_pref', 'parking', 'vehicle_no', 'transport'];
+  var allowed = ['status', 'attendance', 'check_in', 'check_out', 'admin_remarks', 'shift', 'meal', 'meal_pref', 'parking', 'vehicle_no', 'transport', 'park_from', 'park_to', 'overnight'];
   allowed.forEach(function (k) { if (patch[k] !== undefined) r[k] = str_(patch[k]); });
   r.updated_at = now_();
   update_('Registrations', r._row, r);
@@ -400,7 +443,9 @@ function adminAddRegistration_(s, req) {
     platoon: m.platoon, shift: str_(req.shift), meal: req.meal ? 'Y' : 'N', meal_pref: str_(req.meal_pref),
     parking: req.parking ? 'Y' : 'N', vehicle_no: str_(req.vehicle_no).toUpperCase(), transport: str_(req.transport),
     remarks: '', status: str_(req.status) || 'confirmed', attendance: '', check_in: '', check_out: '',
-    admin_remarks: '由後台加入 Added by ' + s.cas_no, created_at: now_(), updated_at: now_()
+    admin_remarks: '由後台加入 Added by ' + s.cas_no, created_at: now_(), updated_at: now_(),
+    park_from: req.parking ? (str_(req.park_from) || op.muster_time) : '', park_to: req.parking ? (str_(req.park_to) || op.dismiss_time) : '',
+    overnight: req.overnight ? 'Y' : 'N'
   };
   append_('Registrations', reg);
   log_(s.cas_no, 'addReg', op.id + ' ' + cas);

@@ -28,6 +28,7 @@ export function createGasEnv(store) {
       getDataRange: () => ({ getValues: () => data.map((r) => r.slice()) }),
       getLastRow: () => data.length,
       setFrozenRows: () => {},
+      deleteRow: (r) => { data.splice(r - 1, 1); },
       getRange: (row, col, nRows, nCols) => ({
         setNumberFormat() { return this; },
         setValues(vals) {

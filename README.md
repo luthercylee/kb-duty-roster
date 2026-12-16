@@ -71,3 +71,12 @@ npm run dev     # 示範模式
 npm test        # 測試後台邏輯
 VITE_API_URL=https://script.google.com/macros/s/xxx/exec npm run dev   # 連接真實後台
 ```
+
+## 刪除更份 Delete Operation
+
+- 只限中隊管理員 (role = admin)。PC 不可刪除。
+- 可刪除整個更份（連同所有報名），或者刪除單一報名。
+- 系統會彈出提醒，必須輸入 `Delete`（大小寫須相同）先可以確認。
+- 系統不設備份，刪除後不能復原。後端會將刪除摘要寫入 `Log` 工作表，以便追查 (audit trail)。
+- 如果只係行動取消或者隊員缺席，建議改「狀態」，保留紀錄作報表。
+- 注意：更新後要將新版 `Code.gs` 貼入 Apps Script，再「管理部署 → 編輯 → 新版本」。
