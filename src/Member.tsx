@@ -63,8 +63,7 @@ export function OpDetails({ op }: { op: Partial<Operation> }) {
 function RegisterForm({ op, onDone }: { op: Operation; onDone: (r: Registration) => void }) {
   const shifts = splitShifts(op.shifts);
   const hasMeal = mealProvided(op), hasTr = transportProvided(op);
-  const trOpts = hasTr ? ['乘坐接送車 Pick-up', '自行前往 Self', '駕駛私家車 Private Car'] : ['自行前往 Self', '駕駛私家車 Private Car', '公共交通 Public Transport'];
-  const [f, setF] = useState({ shift: shifts.length === 1 ? shifts[0] : '', meal: hasMeal, meal_pref: '一般 Normal', parking: false, vehicle_no: '', vehicle_type: '私家車', vehicle_other: '', contact_phone: '', park_from: op.muster_time || '', park_to: op.dismiss_time || '', overnight: false, transport: trOpts[0], remarks: '' });
+  const [f, setF] = useState({ shift: shifts.length === 1 ? shifts[0] : '', meal: hasMeal, meal_pref: '一般 Normal', parking: false, vehicle_no: '', vehicle_type: '私家車', vehicle_other: '', contact_phone: '', park_from: op.muster_time || '', park_to: op.dismiss_time || '', overnight: false, remarks: '' });
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
   const set = (k: string, v: unknown) => setF((p) => ({ ...p, [k]: v }));
@@ -109,15 +108,15 @@ function RegisterForm({ op, onDone }: { op: Operation; onDone: (r: Registration)
             </select>
           )}
         </div> : <div><span className="label">膳食 Meal</span><p className="text-sm text-slate-600">{op.meal_mode ? zh(op.meal_mode) : '—'}</p></div>}
-        <div>
-          <span className="label">交通 Transport</span>
-          <select className="input" value={f.transport} onChange={(e) => set('transport', e.target.value)} data-testid="select-transport">
-            {trOpts.map((x) => <option key={x}>{x}</option>)}
-          </select>
+        <div data-testid="text-hq-transport">
+          <span className="label">總部去車 HQ Transport</span>
+          {hasTr ? (
+            <p className="whitespace-pre-line text-sm text-slate-700">{[op.pickup_time && `去車時間：${op.pickup_time}`, op.pickup_point && `上車地點：${op.pickup_point}`, op.vehicles && `車輛：${op.vehicles}`].filter(Boolean).join('\n') || '提供接送'}</p>
+          ) : <p className="text-sm text-slate-600">不設總部去車</p>}
         </div>
         <div className="sm:col-span-2">
           <label className="flex items-center gap-2 text-sm">
-            <input type="checkbox" checked={f.parking} onChange={(e) => set('parking', e.target.checked)} data-testid="checkbox-parking" /> 需要申請臨時泊車 Temporary Parking
+            <input type="checkbox" checked={f.parking} onChange={(e) => set('parking', e.target.checked)} data-testid="checkbox-parking" /> 申請總部泊車 HQ Temporary Parking
           </label>
           {f.parking && (
             <div className="mt-2 grid grid-cols-2 gap-2">

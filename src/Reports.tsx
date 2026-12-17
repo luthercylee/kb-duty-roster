@@ -10,8 +10,8 @@ const sortReg = (a: Registration, b: Registration) => a.platoon.localeCompare(b.
 export function nominalRollRows(_op: Partial<Operation>, regs: Registration[]): Cell[][] {
   const list = regs.filter((r) => r.status === 'confirmed').sort(sortReg);
   return [
-    ['序號 No.', '分隊 Platoon', '職級 Rank', 'CAS No.', '職位 Title', '姓名 Name', '更次 Shift', '膳食 Meal', '車牌 Vehicle', '交通 Transport', '簽名 Signature'],
-    ...list.map((r, i) => [i + 1, r.platoon, r.rank, r.cas_no, r.title, r.name, r.shift, r.meal === 'Y' ? r.meal_pref || 'Y' : '', r.parking === 'Y' ? r.vehicle_no : '', r.transport, '']),
+    ['序號 No.', '分隊 Platoon', '職級 Rank', 'CAS No.', '職位 Title', '姓名 Name', '更次 Shift', '膳食 Meal', '總部泊車 HQ Parking', '簽名 Signature'],
+    ...list.map((r, i) => [i + 1, r.platoon, r.rank, r.cas_no, r.title, r.name, r.shift, r.meal === 'Y' ? r.meal_pref || 'Y' : '', r.parking === 'Y' ? r.vehicle_no : '', '']),
   ];
 }
 
@@ -36,8 +36,6 @@ function useReport(d: Data, type: string, opId: string) {
       const park = list.filter((r) => r.parking === 'Y').sort(sortReg);
       rows.push(['申請泊車 Parking', park.length, '']);
       park.forEach((r) => rows.push([`  · ${r.vehicle_no}`, `${r.platoon} ${r.rank} ${r.name}`, r.cas_no]));
-      const pick = list.filter((r) => r.transport.includes('接載') || r.transport.includes('接送'));
-      rows.push(['乘坐接送 Pick-up', pick.length, pick.map((r) => r.name).join('、')]);
       return { title: `膳食及泊車統計 Meal / Parking Summary — ${op.title}`, sub: `${fmtDate(op.date)} · ${op.assembly_point}`, rows };
     }
     if (type === 'platoon') {

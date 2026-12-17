@@ -271,7 +271,7 @@ function RegRow({ r, onSaved, canEdit, canDelete }: { r: Registration; onSaved: 
       <td className="td whitespace-nowrap font-medium">{r.name}<div className="text-xs font-normal text-slate-500">{r.title}</div></td>
       <td className="td whitespace-nowrap">{r.shift}</td>
       <td className="td whitespace-nowrap text-xs">{r.meal === 'Y' ? r.meal_pref || '需要' : '—'}</td>
-      <td className="td whitespace-nowrap text-xs">{r.parking === 'Y' ? <>{r.vehicle_no}{r.vehicle_type && r.vehicle_type !== '私家車' ? `（${r.vehicle_type}）` : ''}<div className="text-slate-500">{r.park_from}–{r.park_to}</div></> : '—'}<div className="text-slate-500">{r.transport}</div>{r.overnight === 'Y' && <div className="font-medium text-navy-700">夜間逗留</div>}</td>
+      <td className="td whitespace-nowrap text-xs">{r.parking === 'Y' ? <>{r.vehicle_no}{r.vehicle_type && r.vehicle_type !== '私家車' ? `（${r.vehicle_type}）` : ''}<div className="text-slate-500">{r.park_from}–{r.park_to}</div></> : '—'}{r.overnight === 'Y' && <div className="font-medium text-navy-700">夜間逗留</div>}</td>
       <td className="td min-w-[8rem] text-xs text-slate-600">{r.remarks}</td>
       <td className="td">
         <select className="input !w-28 py-1" value={p.status} disabled={!canEdit} onChange={(e) => setP({ ...p, status: e.target.value })} data-testid={`select-status-${r.id}`}>
@@ -411,7 +411,7 @@ function OpManage({ op, user, onBack, onEdit, onChanged }: { op: Operation; user
       {!regs ? <Spinner /> : list.length === 0 ? <Empty title="沒有報名紀錄" /> : (
         <div className="card overflow-x-auto">
           <table className="w-full border-collapse">
-            <thead><tr>{['分隊', '職級', 'CAS No.', '姓名', '更次', '膳食', '泊車/交通', '備註', '狀態', '出席', '後台備註', ''].map((h) => <th key={h} className="th">{h}</th>)}</tr></thead>
+            <thead><tr>{['分隊', '職級', 'CAS No.', '姓名', '更次', '膳食', '泊車/逗留', '備註', '狀態', '出席', '後台備註', ''].map((h) => <th key={h} className="th">{h}</th>)}</tr></thead>
             <tbody>{list.map((r) => <RegRow key={r.id + r.updated_at} r={r} onSaved={load} canEdit canDelete={isAdmin} />)}</tbody>
           </table>
         </div>

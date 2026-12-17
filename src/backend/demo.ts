@@ -46,7 +46,7 @@ export function createDemoBackend() {
   if (ty?.id) {
     const reg = (cas: string, pin: string, extra: Record<string, unknown>) => {
       const t = gas.call({ action: 'login', cas_no: cas, pin }).data?.token;
-      const r = t ? gas.call({ action: 'register', token: t, op_id: ty.id, shift: '日更 Day', transport: '駕駛私家車 Private Car', ...extra }) : { ok: false, error: 'login' };
+      const r = t ? gas.call({ action: 'register', token: t, op_id: ty.id, shift: '日更 Day', ...extra }) : { ok: false, error: 'login' };
       if (!r.ok) console.warn('demo seed', cas, r.error);
     };
     reg('90201', '21', { parking: true, vehicle_no: 'KB2021', vehicle_type: '私家車', contact_phone: '91230001', park_from: '07:30', park_to: '20:30', overnight: true });
