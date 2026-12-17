@@ -46,6 +46,7 @@ export function createDemoBackend() {
   if (ty?.id) {
     const reg = (title: string, cas: string, extra: Record<string, unknown>) => {
       const t = gas.call({ action: 'login', login_id: title, password: cas }).data?.token;
+      if (t) gas.call({ action: 'setPin', token: t, pin: '2580' });
       const r = t ? gas.call({ action: 'register', token: t, op_id: ty.id, shift: '日更 Day', ...extra }) : { ok: false, error: 'login' };
       if (!r.ok) console.warn('demo seed', cas, r.error);
     };

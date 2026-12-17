@@ -85,6 +85,8 @@ function handle_(req) {
   var s = session_(req.token);
   if (a === 'logout') { CacheService.getScriptCache().remove('s_' + req.token); return true; }
   if (a === 'me') return s;
+  if (a === 'setPin') return withLock_(function () { return setPin_(s, req.token, req); });
+  if (s.must_set_pin) throw new Error('請先設定個人 PIN Please set your PIN');
 
   // 隊員 Member
   finalizeDue_();
@@ -108,6 +110,7 @@ function handle_(req) {
     if (a === 'admin.finalizeOperation') return withLock_(function () { return finalize_(findOp_(req.op_id), s.cas_no); });
     if (a === 'admin.deleteOperation') return withLock_(function () { return adminDeleteOperation_(s, req.op_id, req.confirm); });
     if (a === 'admin.deleteRegistration') return withLock_(function () { return adminDeleteRegistration_(s, req.reg_id, req.confirm); });
+    if (a === 'admin.resetPin') return withLock_(function () { return adminResetPin_(s, req.cas_no); });
     if (a === 'admin.importMembers') return withLock_(function () { return adminImportMembers_(s, req.members || []); });
   }
   throw new Error('未知操作 Unknown action: ' + a);
@@ -210,28 +213,77 @@ function login_(idRaw, secret, adminMode) {
   var found = readTable_('Members').filter(function (x) { return titleKey_(x.title) === id && casNo_(x.cas_no) && String(x.active).toUpperCase() !== 'N'; });
   if (found.length > 1) throw new Error('此職位有多於一位隊員，請聯絡管理員更新名單 Duplicate title');
   var m = found[0];
-  var ok = false;
+  var ok = false, mustSet = false;
   if (m) {
     if (adminMode) {
       ok = (m.role === 'admin' || m.role === 'pc') && m.admin_password.length >= 8 && m.admin_password === secret;
+    } else if (pinSet_(m)) {
+      ok = /^\d{4,6}$/.test(secret) && checkPin_(m, secret); // 已自設 PIN：CAS No. 不再接受
     } else {
-      ok = casNo_(secret) !== '' && casNo_(secret) === casNo_(m.cas_no);
+      ok = casNo_(secret) !== '' && casNo_(secret) === casNo_(m.cas_no); // 首次登入
+      mustSet = ok;
     }
   }
   var cas = m ? casNo_(m.cas_no) : id;
   if (!ok) {
     cache.put(failKey, String(fails + 1), LOCK_SECONDS);
     log_(cas, adminMode ? 'adminLoginFail' : 'loginFail', id);
-    throw new Error(adminMode ? '職位 Title 或後台密碼錯誤' : '職位 Title 或密碼錯誤（密碼為 CAS No.）');
+    throw new Error(adminMode ? '職位 Title 或後台密碼錯誤' : '職位 Title 或密碼錯誤（首次登入用 CAS No.，之後用自設 PIN）');
   }
   cache.remove(failKey);
   var token = uuid_();
   var user = pick_(m, MEMBER_PUBLIC);
   user.cas_no = cas;
   user.admin = !!adminMode;
+  user.must_set_pin = mustSet;
   cache.put('s_' + token, JSON.stringify(user), SESSION_SECONDS);
   log_(cas, adminMode ? 'adminLogin' : 'login', '');
   return { token: token, user: user };
+}
+
+/* ---------- 自設 PIN Personal PIN ---------- */
+function pinSet_(m) { return /^h:/.test(str_(m.pin)); }
+function hashPin_(cas, salt, pin) {
+  var raw = Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, salt + ':' + cas + ':' + pin, Utilities.Charset.UTF_8);
+  return raw.map(function (b) { return ('0' + (b & 0xff).toString(16)).slice(-2); }).join('');
+}
+function checkPin_(m, pin) {
+  var p = str_(m.pin).split(':');
+  return p.length === 3 && hashPin_(casNo_(m.cas_no), p[1], str_(pin)) === p[2];
+}
+function makePin_(cas, pin) {
+  var salt = uuid_().replace(/-/g, '').slice(0, 16);
+  return 'h:' + salt + ':' + hashPin_(cas, salt, pin);
+}
+function weakPin_(pin, cas) {
+  if (/^(\d)\1+$/.test(pin)) return '不可全部相同數字';
+  if ('01234567890'.indexOf(pin) >= 0 || '09876543210'.indexOf(pin) >= 0) return '不可為連續數字';
+  if (cas.indexOf(pin) >= 0) return '不可使用 CAS No. 或其中部分';
+  return '';
+}
+function setPin_(s, token, req) {
+  var pin = str_(req.pin);
+  if (!/^\d{4,6}$/.test(pin)) throw new Error('PIN 須為 4–6 位數字');
+  var weak = weakPin_(pin, s.cas_no);
+  if (weak) throw new Error('PIN 太簡單：' + weak);
+  var m = readTable_('Members').filter(function (x) { return casNo_(x.cas_no) === s.cas_no; })[0];
+  if (!m) throw new Error('名單內沒有此 CAS No.');
+  if (!s.must_set_pin && !checkPin_(m, req.old_pin)) throw new Error('現有 PIN 不正確 Current PIN incorrect');
+  m.pin = makePin_(s.cas_no, pin);
+  update_('Members', m._row, m);
+  s.must_set_pin = false;
+  CacheService.getScriptCache().put('s_' + token, JSON.stringify(s), SESSION_SECONDS);
+  log_(s.cas_no, 'setPin', '');
+  return true;
+}
+function adminResetPin_(s, cas) {
+  cas = casNo_(cas);
+  var m = readTable_('Members').filter(function (x) { return casNo_(x.cas_no) === cas; })[0];
+  if (!m) throw new Error('名單內沒有此 CAS No.');
+  m.pin = '';
+  update_('Members', m._row, m);
+  log_(s.cas_no, 'resetPin', cas);
+  return true;
 }
 
 function session_(token) {
@@ -639,6 +691,7 @@ function adminListMembers_() {
   return readTable_('Members').map(function (m) {
     var x = pick_(m, MEMBER_PUBLIC);
     x.cas_no = casNo_(m.cas_no);
+    x.pin_set = pinSet_(m);
     return x;
   });
 }

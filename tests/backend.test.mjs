@@ -9,10 +9,28 @@ const bad=(r,msg)=>{ if(r.ok) throw new Error('expected fail: '+msg); console.lo
 const A=ok(g.call({action:'adminLogin',login_id:'dc1',password:'password123'}),'admin').token;
 bad(g.call({action:'adminLogin',login_id:'T2',password:'xxxxxxxx'}),'non-admin');
 const op=ok(g.call({action:'admin.saveOperation',token:A,op:{title:'T',date:'2099-01-01',manpower:'1',shifts:'A,B',deadline:'2099-01-01T00:00'}}),'save');
-const t2=ok(g.call({action:'login',login_id:'t2',password:'2'}),'login2').token;
+const first=(id,pw)=>{const r=ok(g.call({action:'login',login_id:id,password:pw}),'login '+id); if(r.user.must_set_pin) ok(g.call({action:'setPin',token:r.token,pin:'2580'}),'setPin '+id); return r.token;};
+// 首次登入 PIN 流程
+{const r=ok(g.call({action:'login',login_id:'t2',password:'2'}),'first login');
+ if(!r.user.must_set_pin) throw new Error('must_set_pin');
+ bad(g.call({action:'listOperations',token:r.token}),'blocked before pin');
+ bad(g.call({action:'setPin',token:r.token,pin:'1111'}),'weak same');
+ bad(g.call({action:'setPin',token:r.token,pin:'1234'}),'weak seq');
+ bad(g.call({action:'setPin',token:r.token,pin:'12a4'}),'not digits');
+ ok(g.call({action:'setPin',token:r.token,pin:'2580'}),'setPin');
+ ok(g.call({action:'listOperations',token:r.token}),'after pin');
+ bad(g.call({action:'login',login_id:'T2',password:'2'}),'cas no longer');
+ const r2=ok(g.call({action:'login',login_id:'T2',password:'2580'}),'pin login');
+ if(r2.user.must_set_pin) throw new Error('flag after pin');
+ bad(g.call({action:'setPin',token:r2.token,pin:'3691',old_pin:'0000'}),'change wrong old');
+ ok(g.call({action:'setPin',token:r2.token,pin:'3691',old_pin:'2580'}),'change pin');
+ ok(g.call({action:'login',login_id:'T2',password:'3691'}),'new pin');
+ const raw=store.Members.find(r=>String(r[0])==='2')[6]; if(!/^h:[0-9a-f]{16}:[0-9a-f]{64}$/.test(raw)) throw new Error('hash format '+raw);
+ globalThis.__t2=r2.token;}
+const t2=first('T2','3691');
 bad(g.call({action:'login',login_id:'T2',password:'07'}),'old pin');
-const t4=ok(g.call({action:'login',login_id:' T4 ',password:'4'}),'login trim').token;
-const t3=ok(g.call({action:'login',login_id:'T3',password:'3'}),'login3').token;
+const t4=first(' T4 ','4');
+const t3=first('T3','3');
 bad(g.call({action:'register',token:t2,op_id:op.id}),'no shift');
 const r2=ok(g.call({action:'register',token:t2,op_id:op.id,shift:'A',meal:true,parking:true,vehicle_no:'ab123',vehicle_type:'電單車',contact_phone:'9123 4567'}),'reg2');
 const r3=ok(g.call({action:'register',token:t3,op_id:op.id,shift:'B'}),'reg3');
@@ -24,14 +42,19 @@ const regs=ok(g.call({action:'admin.listRegistrations',token:A,op_id:op.id}),'li
 console.log(regs.map(r=>r.cas_no+':'+r.status).join(' '));
 console.log(ok(g.call({action:'listOperations',token:t3}),'ops')[0].my.status);
 for(let i=0;i<5;i++) g.call({action:'login',login_id:'T4',password:'99'});
-bad(g.call({action:'login',login_id:'T4',password:'4'}),'locked');
+bad(g.call({action:'login',login_id:'T4',password:'2580'}),'locked');
 console.log(ok(g.call({action:'admin.importMembers',token:A,members:[{cas_no:'5',name:'新',title:'M01-42'},{cas_no:'6',name:'調職',title:'T3'},{cas_no:'2',name:'甲改'}]}),'import'));
 console.log(store.Members.slice(-3));
 {const H=store.Members[0],M=store.Members.slice(1).map(r=>Object.fromEntries(H.map((h,i)=>[h,String(r[i])])));
  if(M.find(m=>m.cas_no==='5').platoon!=='KB4') throw new Error('platoon infer');
  if(M.find(m=>m.cas_no==='3').title!=='') throw new Error('title move');
- bad(g.call({action:'login',login_id:'T3',password:'3'}),'moved title old holder');
- ok(g.call({action:'login',login_id:'T3',password:'6'}),'moved title new holder');}
+ bad(g.call({action:'login',login_id:'T3',password:'2580'}),'moved title old holder');
+ ok(g.call({action:'login',login_id:'T3',password:'6'}),'moved title new holder');
+ // 管理員重設 PIN
+ bad(g.call({action:'admin.resetPin',token:t2,cas_no:'2'}),'member cannot reset');
+ ok(g.call({action:'admin.resetPin',token:A,cas_no:'2'}),'reset');
+ const rr=ok(g.call({action:'login',login_id:'T2',password:'2'}),'cas after reset'); if(!rr.user.must_set_pin) throw new Error('reset flag');
+ if(!ok(g.call({action:'admin.listMembers',token:A}),'list').some(m=>m.cas_no==='4'&&m.pin_set)) throw new Error('pin_set');}
 const rep=ok(g.call({action:'admin.reportData',token:A}),'rep'); console.log(rep.operations.length,rep.registrations.length,rep.members.length);
 const op2=ok(g.call({action:'admin.saveOperation',token:A,op:{title:'O',date:'2099-02-01',muster_time:'18:00',dismiss_time:'08:00',overnight_allowed:'Y'}}),'save2');
 const rp=ok(g.call({action:'register',token:t3,op_id:op2.id,parking:true,vehicle_no:'xy1',contact_phone:'61234567',overnight:true}),'reg park');
@@ -53,7 +76,7 @@ console.log('deleted',d);
 bad(g.call({action:'admin.saveOperation',token:A,op:{title:'Q0',date:'2099-03-01',manpower:'5',q_kb1_main:'2',q_kb2_main:'2'}}),'sum mismatch');
 bad(g.call({action:'admin.saveOperation',token:A,op:{title:'Q0',date:'2099-03-01',q_kb1_main:'2'}}),'no manpower');
 store.Members.push(['11','KB1甲','I','T11','KB1','M','11','member','','Y',''],['12','KB1乙','I','T12','KB1','M','12','member','','Y',''],['13','KB1丙','I','T13','KB1','F','13','member','','Y',''],['21','KB2甲','I','T21','KB2','M','21','member','','Y',''],['31','KB3甲','I','T31','KB3','M','31','member','','Y','']);
-const tk=(c)=>ok(g.call({action:'login',login_id:'T'+c,password:c}),'login'+c).token;
+const tk=(c)=>first('T'+c,c);
 const k11=tk('11','11'),k12=tk('12','12'),k13=tk('13','13'),k21=tk('21','21'),k31=tk('31','31');
 const qop=ok(g.call({action:'admin.saveOperation',token:A,op:{title:'Q',date:'2099-03-01',muster_time:'09:00',manpower:'3',q_kb1_main:'1',q_kb1_reserve:'1',q_kb2_main:'2',q_kb2_reserve:'0'}}),'save quota');
 if(qop.manpower!=='3') throw new Error('manpower sum '+qop.manpower);

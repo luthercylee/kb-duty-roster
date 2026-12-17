@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { PinForm } from './PinForm';
 import { call, fmtDate, fmtDT, mealProvided, splitList, splitShifts, transportProvided, zh, STATUS_LABEL, OP_STATUS, PARK_STATUS, OVN_STATUS, type MyQuota, type Operation, type Registration, type User } from './api';
 import { Badge, Empty, ErrorBox, Info, Modal, Spinner, Tabs } from './ui';
 
@@ -301,9 +302,20 @@ function MyDuties({ refreshKey }: { refreshKey: number }) {
 export default function MemberHome({ user }: { user: User }) {
   const [tab, setTab] = useState<'ops' | 'mine'>('ops');
   const [k, setK] = useState(0);
+  const [pinOpen, setPinOpen] = useState(false);
+  const [pinDone, setPinDone] = useState(false);
   return (
     <div className="space-y-4">
-      <div className="text-sm text-slate-600">你好，<b className="text-navy-800">{user.rank} {user.name}</b>（{user.platoon} · {user.title} · {user.cas_no}）</div>
+      <div className="flex flex-wrap items-center gap-2 text-sm text-slate-600">
+        <span className="flex-1">你好，<b className="text-navy-800">{user.rank} {user.name}</b>（{user.platoon} · {user.title} · {user.cas_no}）</span>
+        <button className="btn-ghost px-2 py-1 text-xs" onClick={() => { setPinOpen(true); setPinDone(false); }} data-testid="button-change-pin">更改 PIN</button>
+      </div>
+      {pinOpen && (
+        <Modal title="更改 PIN Change PIN" onClose={() => setPinOpen(false)}>
+          {pinDone ? <div className="space-y-3 text-sm"><p className="text-emerald-700">PIN 已更新，下次登入請使用新 PIN。</p><button className="btn-primary w-full" onClick={() => setPinOpen(false)}>關閉</button></div>
+            : <PinForm onDone={() => setPinDone(true)} />}
+        </Modal>
+      )}
       <Tabs value={tab} onChange={setTab} items={[{ id: 'ops', label: '行動列表 Operations' }, { id: 'mine', label: '我的報更 My Duties' }]} />
       {tab === 'ops' ? <OpsList onChanged={() => setK((x) => x + 1)} /> : <MyDuties refreshKey={k} />}
     </div>

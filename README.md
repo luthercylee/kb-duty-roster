@@ -2,7 +2,7 @@
 
 民安隊九龍區域B中隊（CAS Kowloon Region B Company）行動報更系統，只處理行動報更，不包括訓練及 UA。
 
-- 前台 Front-end：隊員以職位 Title（例：PC-1、M01-21）作登入 ID，密碼為 CAS No.，可報名行動、查看衣食住行安排、退出報名。
+- 前台 Front-end：隊員以職位 Title（例：PC-1、M01-21）作登入 ID；首次登入密碼為 CAS No.，登入後須自設 4–6 位 PIN，之後只可用 PIN 登入；可報名行動、查看衣食住行安排、退出報名。
 - 後台 Back-end：管理員或 PC 建立行動、管理報名、批核、記錄出席，以及匯出報表。
 - 報表 Reports：行動人手表 Nominal Roll、膳食及泊車統計、分隊出勤統計、個人行動時數、缺席及退出紀錄。匯出 Excel，或列印 / 儲存 PDF。
 
@@ -32,7 +32,11 @@
 
 1. 先在 Sheet 的 `Members` 工作表手動加入管理員自己一行：`cas_no`、`name`、`rank`、`title`（例：DC1）、`platoon`（KB0）、`role` = `admin`、`admin_password`（最少 8 個字元）、`active` = `Y`。
 2. 以「後台 Admin」登入（ID = 職位 Title，密碼 = 後台密碼），到「隊員名單 → 匯入 Excel」，選 `KB_Members_Import.xlsx`（由管理員另行提供，不在此 repo 內）。懸空職位（無 CAS No.）會略過；Platoon 會按職位推斷。
-3. 隊員登入：ID = 職位 Title（不分大小寫），密碼 = CAS No.。
+3. 隊員登入：ID = 職位 Title（不分大小寫）。
+   - 首次登入：密碼 = CAS No.，系統會要求先自設 4–6 位 PIN（不可全部相同、連續數字或 CAS No. 的任何部分）。
+   - 之後：只可用自設 PIN 登入，CAS No. 不再接受。隊員可在首頁「更改 PIN」。
+   - 忘記 PIN：中隊管理員到「隊員名單」按「重設」，該隊員再用 CAS No. 登入並重新設定。
+   - PIN 以 SHA-256 加鹽雜湊 (salted hash) 存於 Members 的 `pin` 欄，Sheet 內看不到原本的 PIN。
 4. 權限設定（直接在 Sheet 修改）：
    - 中隊管理員（OC/DC）：`role` 設為 `admin`，並填 `admin_password`。
    - 分隊主管（PC）：`role` 設為 `pc`，同樣要設定 `admin_password`。PC 可管理報名、出席及報表，但不可建立行動或匯入名單。

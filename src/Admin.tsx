@@ -530,6 +530,12 @@ function Members({ user }: { user: User }) {
   const [msg, setMsg] = useState('');
   const [q, setQ] = useState('');
   const [pf, setPf] = useState('');
+  const [resetCas, setResetCas] = useState('');
+  const resetPin = async (cas: string) => {
+    setErr(''); setMsg('');
+    try { await call('admin.resetPin', { cas_no: cas }); setMsg(`已重設 ${cas} 的 PIN，該隊員下次可用 CAS No. 登入並重新設定。`); setResetCas(''); load(); }
+    catch (e) { setErr((e as Error).message); }
+  };
   const load = useCallback(() => { call<Member[]>('admin.listMembers').then(setRows).catch((e) => setErr(e.message)); }, []);
   useEffect(load, [load]);
   const onFile = async (file: File) => {
@@ -568,19 +574,25 @@ function Members({ user }: { user: User }) {
           </label>
         )}
       </div>
-      <p className="text-xs text-slate-500">Excel 欄位：Rank、CAS No.、Name、Title、Gender（Platoon 可省略，會按職位推斷）。隊員以職位 Title 登入，密碼為 CAS No.。後台權限（role）及後台密碼請直接在 Google Sheet「Members」設定。</p>
+      <p className="text-xs text-slate-500">Excel 欄位：Rank、CAS No.、Name、Title、Gender（Platoon 可省略，會按職位推斷）。隊員以職位 Title 登入，首次密碼為 CAS No.，登入後須自設 PIN。後台權限（role）及後台密碼請直接在 Google Sheet「Members」設定。</p>
       {msg && <div className="rounded-md border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-800">{msg}</div>}
       <ErrorBox msg={err} />
       {!rows ? <Spinner /> : (
         <div className="card overflow-x-auto">
           <table className="w-full border-collapse">
-            <thead><tr>{['分隊', '職級', 'CAS No.', '職位', '姓名', '性別', '權限'].map((h) => <th key={h} className="th">{h}</th>)}</tr></thead>
+            <thead><tr>{['分隊', '職級', 'CAS No.', '職位', '姓名', '性別', '權限', 'PIN'].map((h) => <th key={h} className="th">{h}</th>)}</tr></thead>
             <tbody>
               {list.map((m) => (
                 <tr key={m.cas_no}>
                   <td className="td">{m.platoon}</td><td className="td">{m.rank}</td><td className="td font-mono">{m.cas_no}</td>
                   <td className="td">{m.title}</td><td className="td font-medium">{m.name}</td><td className="td">{m.gender}</td>
                   <td className="td text-xs">{m.role === 'admin' ? '管理員' : m.role === 'pc' ? 'PC' : '隊員'}</td>
+                  <td className="td whitespace-nowrap text-xs">
+                    {m.pin_set ? <span className="text-emerald-700">已設定</span> : <span className="text-slate-500">未設定（用 CAS No. 首次登入）</span>}
+                    {user.role === 'admin' && m.pin_set && (resetCas === m.cas_no
+                      ? <span className="ml-2"><button className="font-medium text-red-700 underline" onClick={() => resetPin(m.cas_no)} data-testid={`button-confirm-reset-pin-${m.cas_no}`}>確定重設</button> <button className="text-slate-500 underline" onClick={() => setResetCas('')}>取消</button></span>
+                      : <button className="ml-2 text-navy-700 underline" onClick={() => setResetCas(m.cas_no)} data-testid={`button-reset-pin-${m.cas_no}`}>重設</button>)}
+                  </td>
                 </tr>
               ))}
             </tbody>

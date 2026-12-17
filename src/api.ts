@@ -7,7 +7,7 @@ export const DEMO = !API_URL;
 export type Role = 'member' | 'pc' | 'admin';
 export interface User {
   cas_no: string; name: string; rank: string; title: string; platoon: string; gender: string;
-  role: Role; admin: boolean; qualifications: string;
+  role: Role; admin: boolean; qualifications: string; must_set_pin?: boolean;
 }
 export interface PlatoonCount { main: number; reserve: number }
 export interface Counts { confirmed: number; pending: number; waitlist: number; total: number; by_platoon?: Record<string, PlatoonCount> }
@@ -41,7 +41,7 @@ export interface Registration {
 }
 export interface Member {
   cas_no: string; name: string; rank: string; title: string; platoon: string; gender: string;
-  role: string; active: string; qualifications: string;
+  role: string; active: string; qualifications: string; pin_set?: boolean;
 }
 
 let demo: ReturnType<typeof createDemoBackend> | null = null;

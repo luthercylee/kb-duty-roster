@@ -3,6 +3,7 @@ import { call, DEMO, setToken, type User } from './api';
 import MemberHome from './Member';
 import AdminHome from './Admin';
 import { ErrorBox } from './ui';
+import { PinForm } from './PinForm';
 
 const KEY = 'kb-roster-session';
 const store = {
@@ -41,9 +42,9 @@ function Login({ onLogin }: { onLogin: (token: string, user: User) => void }) {
           <label className="block"><span className="label">職位 Title（登入 ID）</span>
             <input className="input text-base uppercase" autoCapitalize="characters" autoComplete="username" value={cas} onChange={(e) => setCas(e.target.value.toUpperCase().replace(/\s/g, ''))} placeholder="例：PC-1、SL-11、M01-21" data-testid="input-cas-no" />
           </label>
-          <label className="block"><span className="label">{mode === 'member' ? '密碼 Password（CAS No. 隊員編號）' : '後台密碼 Admin Password'}</span>
+          <label className="block"><span className="label">{mode === 'member' ? '密碼 Password（首次登入用 CAS No.，之後用自設 PIN）' : '後台密碼 Admin Password'}</span>
             {mode === 'member' ? (
-              <input className="input text-base" type="password" inputMode="numeric" maxLength={8} autoComplete="current-password" value={secret} onChange={(e) => setSecret(e.target.value.replace(/\D/g, ''))} placeholder="例：58205" data-testid="input-pin" />
+              <input className="input text-base" type="password" inputMode="numeric" maxLength={8} autoComplete="current-password" value={secret} onChange={(e) => setSecret(e.target.value.replace(/\D/g, ''))} placeholder="CAS No. 或 PIN" data-testid="input-pin" />
             ) : (
               <input className="input text-base" type="password" autoComplete="current-password" value={secret} onChange={(e) => setSecret(e.target.value)} data-testid="input-admin-password" />
             )}
@@ -53,7 +54,7 @@ function Login({ onLogin }: { onLogin: (token: string, user: User) => void }) {
           {DEMO && (
             <div className="rounded-md bg-ember-50 p-3 text-xs leading-relaxed text-ember-700">
               <b>示範模式 Demo</b>（虛構資料）<br />
-              隊員：Title <code>DSL1-11</code>，密碼 <code>90102</code><br />
+              隊員：Title <code>DSL1-11</code>，首次密碼 <code>90102</code>（登入後自設 PIN）<br />
               後台：Title <code>DC1</code>，密碼 <code>demo-admin</code>
             </div>
           )}
@@ -90,7 +91,13 @@ export default function App() {
         {DEMO && <div className="bg-ember-600 px-4 py-1 text-center text-xs">示範模式：資料只存於此瀏覽器頁面，重新整理後會重設</div>}
       </header>
       <main className="mx-auto max-w-6xl px-4 py-5">
-        {!sess ? <Login onLogin={login} /> : sess.user.admin ? <AdminHome user={sess.user} /> : <MemberHome user={sess.user} />}
+        {!sess ? <Login onLogin={login} /> : sess.user.must_set_pin ? (
+          <div className="mx-auto mt-6 max-w-sm sm:mt-14"><div className="card p-5">
+            <h2 className="text-base font-semibold text-navy-800">首次登入：設定個人 PIN</h2>
+            <p className="mt-1 text-sm text-slate-600">{sess.user.rank} {sess.user.name}（{sess.user.title}）你好。為保障個人資料，請設定 4–6 位數字 PIN。設定後，下次登入要用 PIN，CAS No. 不能再作密碼。</p>
+            <div className="mt-4"><PinForm first onDone={() => login(sess.token, { ...sess.user, must_set_pin: false })} /></div>
+          </div></div>
+        ) : sess.user.admin ? <AdminHome user={sess.user} /> : <MemberHome user={sess.user} />}
       </main>
     </div>
   );
