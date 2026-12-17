@@ -79,8 +79,8 @@ function json_(obj) {
 function handle_(req) {
   var a = req.action;
   if (a === 'ping') return { now: now_() };
-  if (a === 'login') return login_(req.cas_no, req.pin, false);
-  if (a === 'adminLogin') return login_(req.cas_no, req.password, true);
+  if (a === 'login') return login_(req.login_id, req.password, false);
+  if (a === 'adminLogin') return login_(req.login_id, req.password, true);
 
   var s = session_(req.token);
   if (a === 'logout') { CacheService.getScriptCache().remove('s_' + req.token); return true; }
@@ -189,28 +189,40 @@ var OP_FIELDS = SHEETS.Operations;
 var REG_FIELDS = SHEETS.Registrations;
 
 /* ---------- 登入 Auth ---------- */
-function login_(casRaw, secret, adminMode) {
-  var cas = casNo_(casRaw);
+function titleKey_(v) { return str_(v).toUpperCase().replace(/\s+/g, ''); }
+/** 由職位推斷分隊：OC/DC → KB0；PC-1、SL-11、M01-21 → KB1/KB2… */
+function platoonOf_(title) {
+  var t = titleKey_(title);
+  if (/^(OC|DC\d*)(\/|$)/.test(t)) return 'KB0';
+  var m = /-(\d)/.exec(t);
+  return m && +m[1] >= 1 && +m[1] <= 4 ? 'KB' + m[1] : '';
+}
+
+function login_(idRaw, secret, adminMode) {
+  var id = titleKey_(idRaw);
   secret = str_(secret);
-  if (!cas || !secret) throw new Error('請輸入 CAS No. 及密碼');
+  if (!id || !secret) throw new Error('請輸入職位 Title 及密碼');
   var cache = CacheService.getScriptCache();
-  var failKey = 'f_' + cas;
+  var failKey = 'f_' + id;
   var fails = Number(cache.get(failKey) || 0);
   if (fails >= MAX_FAILS) throw new Error('登入失敗次數過多，請 15 分鐘後再試 Too many attempts');
 
-  var m = readTable_('Members').filter(function (x) { return casNo_(x.cas_no) === cas; })[0];
+  var found = readTable_('Members').filter(function (x) { return titleKey_(x.title) === id && casNo_(x.cas_no) && String(x.active).toUpperCase() !== 'N'; });
+  if (found.length > 1) throw new Error('此職位有多於一位隊員，請聯絡管理員更新名單 Duplicate title');
+  var m = found[0];
   var ok = false;
-  if (m && String(m.active).toUpperCase() !== 'N') {
+  if (m) {
     if (adminMode) {
       ok = (m.role === 'admin' || m.role === 'pc') && m.admin_password.length >= 8 && m.admin_password === secret;
     } else {
-      ok = pin_(m.pin) !== '' && pin_(m.pin) === pin_(secret) && /^\d{2}$/.test(secret);
+      ok = casNo_(secret) !== '' && casNo_(secret) === casNo_(m.cas_no);
     }
   }
+  var cas = m ? casNo_(m.cas_no) : id;
   if (!ok) {
     cache.put(failKey, String(fails + 1), LOCK_SECONDS);
-    log_(cas, adminMode ? 'adminLoginFail' : 'loginFail', '');
-    throw new Error(adminMode ? 'CAS No. 或後台密碼錯誤' : 'CAS No. 或密碼錯誤（手提電話尾 2 位）');
+    log_(cas, adminMode ? 'adminLoginFail' : 'loginFail', id);
+    throw new Error(adminMode ? '職位 Title 或後台密碼錯誤' : '職位 Title 或密碼錯誤（密碼為 CAS No.）');
   }
   cache.remove(failKey);
   var token = uuid_();
@@ -627,7 +639,6 @@ function adminListMembers_() {
   return readTable_('Members').map(function (m) {
     var x = pick_(m, MEMBER_PUBLIC);
     x.cas_no = casNo_(m.cas_no);
-    x.has_pin = m.pin !== '';
     return x;
   });
 }
@@ -646,9 +657,9 @@ function adminImportMembers_(s, list) {
       name: str_(m.name) || (cur && cur.name) || '',
       rank: str_(m.rank) || (cur && cur.rank) || '',
       title: str_(m.title) || (cur && cur.title) || '',
-      platoon: str_(m.platoon) || (cur && cur.platoon) || '',
+      platoon: str_(m.platoon) || platoonOf_(m.title) || (cur && cur.platoon) || '',
       gender: str_(m.gender) || (cur && cur.gender) || '',
-      pin: pin_(m.pin) || ((cur && cur.pin) || ''),
+      pin: (cur && cur.pin) || '', // 已停用：密碼改為 CAS No.
       role: (cur && cur.role) || 'member',
       admin_password: (cur && cur.admin_password) || '',
       active: str_(m.active) || (cur && cur.active) || 'Y',
@@ -656,6 +667,15 @@ function adminImportMembers_(s, list) {
     };
     if (cur) { update_('Members', cur._row, rec); updated++; } else { append_('Members', rec); added++; }
   });
+  // 職位調動：同一職位只可屬一人；舊人職位清空 Title moved
+  var latest = {};
+  list.forEach(function (m) { var c = casNo_(m.cas_no); if (c && str_(m.title)) latest[titleKey_(m.title)] = c; });
+  var cleared = 0;
+  readTable_('Members').forEach(function (r) {
+    var k = titleKey_(r.title), c = latest[k];
+    if (k && c && c !== casNo_(r.cas_no)) { r.title = ''; update_('Members', r._row, r); cleared++; }
+  });
+  if (cleared) log_(s.cas_no, 'importMembers', 'cleared moved titles ' + cleared);
   log_(s.cas_no, 'importMembers', 'added ' + added + ', updated ' + updated);
-  return { added: added, updated: updated };
+  return { added: added, updated: updated, cleared: cleared };
 }

@@ -20,8 +20,8 @@ function Login({ onLogin }: { onLogin: (token: string, user: User) => void }) {
     e.preventDefault(); setErr(''); setBusy(true);
     try {
       const r = mode === 'member'
-        ? await call<{ token: string; user: User }>('login', { cas_no: cas, pin: secret })
-        : await call<{ token: string; user: User }>('adminLogin', { cas_no: cas, password: secret });
+        ? await call<{ token: string; user: User }>('login', { login_id: cas, password: secret })
+        : await call<{ token: string; user: User }>('adminLogin', { login_id: cas, password: secret });
       onLogin(r.token, r.user);
     } catch (x) { setErr((x as Error).message); }
     finally { setBusy(false); }
@@ -38,12 +38,12 @@ function Login({ onLogin }: { onLogin: (token: string, user: User) => void }) {
           ))}
         </div>
         <form onSubmit={submit} className="space-y-4 p-5">
-          <label className="block"><span className="label">CAS No. 隊員編號</span>
-            <input className="input text-base" inputMode="numeric" autoComplete="username" value={cas} onChange={(e) => setCas(e.target.value.replace(/\D/g, ''))} placeholder="例：58205" data-testid="input-cas-no" />
+          <label className="block"><span className="label">職位 Title（登入 ID）</span>
+            <input className="input text-base uppercase" autoCapitalize="characters" autoComplete="username" value={cas} onChange={(e) => setCas(e.target.value.toUpperCase().replace(/\s/g, ''))} placeholder="例：PC-1、SL-11、M01-21" data-testid="input-cas-no" />
           </label>
-          <label className="block"><span className="label">{mode === 'member' ? '密碼 PIN（手提電話尾 2 位）' : '後台密碼 Admin Password'}</span>
+          <label className="block"><span className="label">{mode === 'member' ? '密碼 Password（CAS No. 隊員編號）' : '後台密碼 Admin Password'}</span>
             {mode === 'member' ? (
-              <input className="input text-base tracking-[0.5em]" type="password" inputMode="numeric" maxLength={2} autoComplete="current-password" value={secret} onChange={(e) => setSecret(e.target.value.replace(/\D/g, ''))} placeholder="••" data-testid="input-pin" />
+              <input className="input text-base" type="password" inputMode="numeric" maxLength={8} autoComplete="current-password" value={secret} onChange={(e) => setSecret(e.target.value.replace(/\D/g, ''))} placeholder="例：58205" data-testid="input-pin" />
             ) : (
               <input className="input text-base" type="password" autoComplete="current-password" value={secret} onChange={(e) => setSecret(e.target.value)} data-testid="input-admin-password" />
             )}
@@ -53,8 +53,8 @@ function Login({ onLogin }: { onLogin: (token: string, user: User) => void }) {
           {DEMO && (
             <div className="rounded-md bg-ember-50 p-3 text-xs leading-relaxed text-ember-700">
               <b>示範模式 Demo</b>（虛構資料）<br />
-              隊員：CAS No. <code>90102</code>，PIN <code>12</code><br />
-              後台：CAS No. <code>90000</code>，密碼 <code>demo-admin</code>
+              隊員：Title <code>DSL1-11</code>，密碼 <code>90102</code><br />
+              後台：Title <code>DC1</code>，密碼 <code>demo-admin</code>
             </div>
           )}
         </form>

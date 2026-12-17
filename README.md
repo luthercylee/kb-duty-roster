@@ -2,7 +2,7 @@
 
 民安隊九龍區域B中隊（CAS Kowloon Region B Company）行動報更系統，只處理行動報更，不包括訓練及 UA。
 
-- 前台 Front-end：隊員以 CAS No. 加手提電話尾 2 位登入，可報名行動、查看衣食住行安排、退出報名。
+- 前台 Front-end：隊員以職位 Title（例：PC-1、M01-21）作登入 ID，密碼為 CAS No.，可報名行動、查看衣食住行安排、退出報名。
 - 後台 Back-end：管理員或 PC 建立行動、管理報名、批核、記錄出席，以及匯出報表。
 - 報表 Reports：行動人手表 Nominal Roll、膳食及泊車統計、分隊出勤統計、個人行動時數、缺席及退出紀錄。匯出 Excel，或列印 / 儲存 PDF。
 
@@ -30,13 +30,15 @@
 
 ### 2. 輸入隊員名單
 
-1. 打開 `KB_Members_Import.xlsx`（由管理員另行提供，不在此 repo 內）。
-2. 在 `pin` 欄填入每位隊員手提電話尾 2 位。
-3. 複製第 2 行以下的資料，貼到 Sheet 的 `Members` 工作表（由 A2 開始）。
-4. 管理員設定：
-   - 中隊管理員：在自己那一行把 `role` 設為 `admin`，並在 `admin_password` 填入最少 8 個字元的後台密碼。
-   - 分隊主管：`role` 設為 `pc`，同樣要設定 `admin_password`。PC 可管理報名、出席及報表，但不可建立行動或匯入名單。
-5. `active` 填 `N` 即停用該隊員。
+1. 先在 Sheet 的 `Members` 工作表手動加入管理員自己一行：`cas_no`、`name`、`rank`、`title`（例：DC1）、`platoon`（KB0）、`role` = `admin`、`admin_password`（最少 8 個字元）、`active` = `Y`。
+2. 以「後台 Admin」登入（ID = 職位 Title，密碼 = 後台密碼），到「隊員名單 → 匯入 Excel」，選 `KB_Members_Import.xlsx`（由管理員另行提供，不在此 repo 內）。懸空職位（無 CAS No.）會略過；Platoon 會按職位推斷。
+3. 隊員登入：ID = 職位 Title（不分大小寫），密碼 = CAS No.。
+4. 權限設定（直接在 Sheet 修改）：
+   - 中隊管理員（OC/DC）：`role` 設為 `admin`，並填 `admin_password`。
+   - 分隊主管（PC）：`role` 設為 `pc`，同樣要設定 `admin_password`。PC 可管理報名、出席及報表，但不可建立行動或匯入名單。
+   - 後台登入同樣以職位 Title 作 ID。
+5. 職位調動：匯入新名單時，若某職位已轉給另一人，舊持有人的職位會自動清空，舊職位不能再用來登入。
+6. `active` 填 `N` 即停用該隊員。
 
 ### 3. 發佈 Apps Script Web App
 

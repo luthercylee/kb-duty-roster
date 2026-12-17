@@ -544,12 +544,11 @@ function Members({ user }: { user: User }) {
         title: pick(r, ['title', 'Title', '職位']),
         platoon: pick(r, ['platoon', 'Platoon', '分隊']),
         gender: pick(r, ['gender', 'Gender', '性別']),
-        pin: pick(r, ['pin', 'PIN', '密碼', '電話尾2位', 'Phone2']),
         qualifications: pick(r, ['qualifications', '資格']),
-      })).filter((m) => m.cas_no && m.name);
+      })).filter((m) => m.cas_no && m.name); // 懸空職位（無 CAS No.）略過
       if (!members.length) throw new Error('檔案內找不到 CAS No. 及姓名欄位');
-      const r = await call<{ added: number; updated: number }>('admin.importMembers', { members });
-      setMsg(`已匯入：新增 ${r.added} 人，更新 ${r.updated} 人`);
+      const r = await call<{ added: number; updated: number; cleared?: number }>('admin.importMembers', { members });
+      setMsg(`已匯入：新增 ${r.added} 人，更新 ${r.updated} 人${r.cleared ? `，${r.cleared} 位舊職位持有人已清空職位` : ''}`);
       load();
     } catch (e) { setErr((e as Error).message); }
   };
@@ -569,20 +568,19 @@ function Members({ user }: { user: User }) {
           </label>
         )}
       </div>
-      <p className="text-xs text-slate-500">Excel 欄位：Platoon、Rank、Number（CAS No.）、Title、Name、Gender、PIN（手提電話尾 2 位）。後台權限（role）及後台密碼請直接在 Google Sheet「Members」設定。</p>
+      <p className="text-xs text-slate-500">Excel 欄位：Rank、CAS No.、Name、Title、Gender（Platoon 可省略，會按職位推斷）。隊員以職位 Title 登入，密碼為 CAS No.。後台權限（role）及後台密碼請直接在 Google Sheet「Members」設定。</p>
       {msg && <div className="rounded-md border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-800">{msg}</div>}
       <ErrorBox msg={err} />
       {!rows ? <Spinner /> : (
         <div className="card overflow-x-auto">
           <table className="w-full border-collapse">
-            <thead><tr>{['分隊', '職級', 'CAS No.', '職位', '姓名', '性別', '權限', '密碼'].map((h) => <th key={h} className="th">{h}</th>)}</tr></thead>
+            <thead><tr>{['分隊', '職級', 'CAS No.', '職位', '姓名', '性別', '權限'].map((h) => <th key={h} className="th">{h}</th>)}</tr></thead>
             <tbody>
               {list.map((m) => (
                 <tr key={m.cas_no}>
                   <td className="td">{m.platoon}</td><td className="td">{m.rank}</td><td className="td font-mono">{m.cas_no}</td>
                   <td className="td">{m.title}</td><td className="td font-medium">{m.name}</td><td className="td">{m.gender}</td>
                   <td className="td text-xs">{m.role === 'admin' ? '管理員' : m.role === 'pc' ? 'PC' : '隊員'}</td>
-                  <td className="td text-xs">{m.has_pin ? <span className="text-emerald-700">已設定</span> : <span className="text-red-600">未設定</span>}</td>
                 </tr>
               ))}
             </tbody>

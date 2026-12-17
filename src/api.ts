@@ -41,7 +41,7 @@ export interface Registration {
 }
 export interface Member {
   cas_no: string; name: string; rank: string; title: string; platoon: string; gender: string;
-  role: string; active: string; qualifications: string; has_pin: boolean;
+  role: string; active: string; qualifications: string;
 }
 
 let demo: ReturnType<typeof createDemoBackend> | null = null;
