@@ -6,9 +6,10 @@ const SHEET_IDX=(k)=>store.Operations[0].indexOf(k); const g = loadGas(code, sto
 store.Members.push(['1','管理','V','DC1','KB0','M','05','admin','password123','Y',''],['2','甲','I','T2','KB1','M','07','member','','Y',''],['3','乙','I','T3','KB2','F','08','member','','Y',''],['4','丙','I','T4','KB3','F','9','member','','Y','']);
 const ok=(r,msg)=>{ if(!r.ok) throw new Error(msg+': '+r.error); return r.data; };
 const bad=(r,msg)=>{ if(r.ok) throw new Error('expected fail: '+msg); console.log('  expected fail:',msg,'->',r.error); };
-const A=ok(g.call({action:'adminLogin',login_id:'dc1',password:'password123'}),'admin').token;
-bad(g.call({action:'adminLogin',login_id:'T2',password:'xxxxxxxx'}),'non-admin');
+const A=ok(g.call({action:'adminLogin',login_id:'1',password:'password123'}),'admin').token;
+bad(g.call({action:'adminLogin',login_id:'2',password:'xxxxxxxx'}),'non-admin');
 const op=ok(g.call({action:'admin.saveOperation',token:A,op:{title:'T',date:'2099-01-01',manpower:'1',shifts:'A,B',deadline:'2099-01-01T00:00'}}),'save');
+bad(g.call({action:'adminLogin',login_id:'DC1',password:'password123'}),'admin by title rejected');
 const first=(id,pw)=>{const r=ok(g.call({action:'login',login_id:id,password:pw}),'login '+id); if(r.user.must_set_pin) ok(g.call({action:'setPin',token:r.token,pin:'2580'}),'setPin '+id); return r.token;};
 // 首次登入 PIN 流程
 {const r=ok(g.call({action:'login',login_id:'t2',password:'2'}),'first login');

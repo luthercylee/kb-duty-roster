@@ -25,7 +25,7 @@ export function createDemoBackend() {
     ['90401', '周慧敏', 'II', 'DSL1-41', 'KB4', 'F', '41', 'member', '', 'Y', 'First Aid'],
   ];
   store.Members = [H.Members, ...fake];
-  const admin = gas.call({ action: 'adminLogin', login_id: 'DC1', password: 'demo-admin' }).data.token;
+  const admin = gas.call({ action: 'adminLogin', login_id: '90000', password: 'demo-admin' }).data.token;
   const base = {
     dress_code: '水樽、雨具、電筒', equipment: '', uniform: '短袖行動制服 Short-sleeve Operational Uniform', dress_extras: '反光衣 Reflective Vest',
     meal_mode: '總部訂飯 HQ Meal Order', meals: '19:00 派飯盒', rest_area: '', transport: '', transport_mode: '自行前往 Own Arrangement',

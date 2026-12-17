@@ -32,15 +32,17 @@ function Login({ onLogin }: { onLogin: (token: string, user: User) => void }) {
       <div className="card overflow-hidden">
         <div className="grid grid-cols-2 border-b border-slate-200 text-sm font-medium">
           {(['member', 'admin'] as const).map((m) => (
-            <button key={m} type="button" onClick={() => { setMode(m); setSecret(''); setErr(''); }}
+            <button key={m} type="button" onClick={() => { setMode(m); setCas(''); setSecret(''); setErr(''); }}
               className={`py-3 ${mode === m ? 'bg-white text-navy-800 shadow-[inset_0_-2px_0_#c95c10]' : 'bg-slate-50 text-slate-500'}`} data-testid={`tab-login-${m}`}>
               {m === 'member' ? '隊員報更 Member' : '後台 Admin'}
             </button>
           ))}
         </div>
         <form onSubmit={submit} className="space-y-4 p-5">
-          <label className="block"><span className="label">職位 Title（登入 ID）</span>
-            <input className="input text-base uppercase" autoCapitalize="characters" autoComplete="username" value={cas} onChange={(e) => setCas(e.target.value.toUpperCase().replace(/\s/g, ''))} placeholder="例：PC-1、SL-11、M01-21" data-testid="input-cas-no" />
+          <label className="block"><span className="label">{mode === 'member' ? '職位 Title（登入 ID）' : 'CAS No. 隊員編號'}</span>
+            {mode === 'member'
+              ? <input className="input text-base uppercase" autoCapitalize="characters" autoComplete="username" value={cas} onChange={(e) => setCas(e.target.value.toUpperCase().replace(/\s/g, ''))} placeholder="例：PC-1、SL-11、M01-21" data-testid="input-cas-no" />
+              : <input className="input text-base" inputMode="numeric" autoComplete="username" value={cas} onChange={(e) => setCas(e.target.value.replace(/\D/g, ''))} placeholder="例：58205" data-testid="input-cas-no" />}
           </label>
           <label className="block"><span className="label">{mode === 'member' ? '密碼 Password（首次登入用 CAS No.，之後用自設 PIN）' : '後台密碼 Admin Password'}</span>
             {mode === 'member' ? (
@@ -55,7 +57,7 @@ function Login({ onLogin }: { onLogin: (token: string, user: User) => void }) {
             <div className="rounded-md bg-ember-50 p-3 text-xs leading-relaxed text-ember-700">
               <b>示範模式 Demo</b>（虛構資料）<br />
               隊員：Title <code>DSL1-11</code>，首次密碼 <code>90102</code>（登入後自設 PIN）<br />
-              後台：Title <code>DC1</code>，密碼 <code>demo-admin</code>
+              後台：CAS No. <code>90000</code>，密碼 <code>demo-admin</code>
             </div>
           )}
         </form>

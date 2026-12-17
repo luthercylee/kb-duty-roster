@@ -31,7 +31,7 @@
 ### 2. 輸入隊員名單
 
 1. 先在 Sheet 的 `Members` 工作表手動加入管理員自己一行：`cas_no`、`name`、`rank`、`title`（例：DC1）、`platoon`（KB0）、`role` = `admin`、`admin_password`（最少 8 個字元）、`active` = `Y`。
-2. 以「後台 Admin」登入（ID = 職位 Title，密碼 = 後台密碼），到「隊員名單 → 匯入 Excel」，選 `KB_Members_Import.xlsx`（由管理員另行提供，不在此 repo 內）。懸空職位（無 CAS No.）會略過；Platoon 會按職位推斷。
+2. 以「後台 Admin」登入（ID = CAS No.，密碼 = 後台密碼），到「隊員名單 → 匯入 Excel」，選 `KB_Members_Import.xlsx`（由管理員另行提供，不在此 repo 內）。懸空職位（無 CAS No.）會略過；Platoon 會按職位推斷。
 3. 隊員登入：ID = 職位 Title（不分大小寫）。
    - 首次登入：密碼 = CAS No.，系統會要求先自設 4–6 位 PIN（不可全部相同、連續數字或 CAS No. 的任何部分）。
    - 之後：只可用自設 PIN 登入，CAS No. 不再接受。隊員可在首頁「更改 PIN」。
@@ -40,7 +40,7 @@
 4. 權限設定（直接在 Sheet 修改）：
    - 中隊管理員（OC/DC）：`role` 設為 `admin`，並填 `admin_password`。
    - 分隊主管（PC）：`role` 設為 `pc`，同樣要設定 `admin_password`。PC 可管理報名、出席及報表，但不可建立行動或匯入名單。
-   - 後台登入同樣以職位 Title 作 ID。
+   - 後台登入以 CAS No. 作 ID，密碼為後台密碼。
 5. 職位調動：匯入新名單時，若某職位已轉給另一人，舊持有人的職位會自動清空，舊職位不能再用來登入。
 6. `active` 填 `N` 即停用該隊員。
 

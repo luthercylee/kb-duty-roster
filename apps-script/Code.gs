@@ -206,11 +206,16 @@ function login_(idRaw, secret, adminMode) {
   secret = str_(secret);
   if (!id || !secret) throw new Error('請輸入職位 Title 及密碼');
   var cache = CacheService.getScriptCache();
-  var failKey = 'f_' + id;
+  var failKey = 'f_' + (adminMode ? 'a' + casNo_(idRaw) : id);
   var fails = Number(cache.get(failKey) || 0);
   if (fails >= MAX_FAILS) throw new Error('登入失敗次數過多，請 15 分鐘後再試 Too many attempts');
 
-  var found = readTable_('Members').filter(function (x) { return titleKey_(x.title) === id && casNo_(x.cas_no) && String(x.active).toUpperCase() !== 'N'; });
+  // 後台以 CAS No. 登入；隊員以職位 Title 登入
+  if (adminMode) id = /^\d+(\.0+)?$/.test(str_(idRaw)) ? casNo_(idRaw) : '';
+  if (!id) throw new Error(adminMode ? '請輸入 CAS No.' : '請輸入職位 Title');
+  var found = readTable_('Members').filter(function (x) {
+    return (adminMode ? casNo_(x.cas_no) === id : titleKey_(x.title) === id && casNo_(x.cas_no)) && String(x.active).toUpperCase() !== 'N';
+  });
   if (found.length > 1) throw new Error('此職位有多於一位隊員，請聯絡管理員更新名單 Duplicate title');
   var m = found[0];
   var ok = false, mustSet = false;
@@ -228,7 +233,7 @@ function login_(idRaw, secret, adminMode) {
   if (!ok) {
     cache.put(failKey, String(fails + 1), LOCK_SECONDS);
     log_(cas, adminMode ? 'adminLoginFail' : 'loginFail', id);
-    throw new Error(adminMode ? '職位 Title 或後台密碼錯誤' : '職位 Title 或密碼錯誤（首次登入用 CAS No.，之後用自設 PIN）');
+    throw new Error(adminMode ? 'CAS No. 或後台密碼錯誤' : '職位 Title 或密碼錯誤（首次登入用 CAS No.，之後用自設 PIN）');
   }
   cache.remove(failKey);
   var token = uuid_();
