@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { call } from './api';
 import { ErrorBox } from './ui';
 
-/** 設定／更改個人 PIN Set or change personal PIN */
+/** 設定／更改個人 6 位秘碼 Set or change personal PIN */
 export function PinForm({ first, onDone }: { first?: boolean; onDone: () => void }) {
   const [oldPin, setOld] = useState('');
   const [pin, setPin] = useState('');
@@ -12,8 +12,8 @@ export function PinForm({ first, onDone }: { first?: boolean; onDone: () => void
   const digits = (v: string) => v.replace(/\D/g, '').slice(0, 6);
   const submit = async (e: React.FormEvent) => {
     e.preventDefault(); setErr('');
-    if (!/^\d{4,6}$/.test(pin)) return setErr('PIN 須為 4–6 位數字');
-    if (pin !== pin2) return setErr('兩次輸入的 PIN 不相同');
+    if (!/^\d{6}$/.test(pin)) return setErr('秘碼須為剛好 6 位數字');
+    if (pin !== pin2) return setErr('兩次輸入的秘碼不相同');
     setBusy(true);
     try { await call('setPin', { pin, old_pin: oldPin }); onDone(); }
     catch (x) { setErr((x as Error).message); }
@@ -24,12 +24,12 @@ export function PinForm({ first, onDone }: { first?: boolean; onDone: () => void
   );
   return (
     <form onSubmit={submit} className="space-y-3">
-      {!first && <label className="block"><span className="label">現有 PIN Current PIN</span>{inp(oldPin, setOld, 'input-old-pin', 'current-password')}</label>}
-      <label className="block"><span className="label">新 PIN（4–6 位數字）</span>{inp(pin, setPin, 'input-new-pin')}</label>
+      {!first && <label className="block"><span className="label">現有秘碼 Current PIN</span>{inp(oldPin, setOld, 'input-old-pin', 'current-password')}</label>}
+      <label className="block"><span className="label">新秘碼（剛好 6 位數字）</span>{inp(pin, setPin, 'input-new-pin')}</label>
       <label className="block"><span className="label">再次輸入 Confirm</span>{inp(pin2, setPin2, 'input-new-pin2')}</label>
-      <p className="text-xs text-slate-500">不可用全部相同、連續數字，或 CAS No. 的任何部分。忘記 PIN 請聯絡中隊管理員重設。</p>
+      <p className="text-xs text-slate-500">不可用全部相同、連續數字，或隊員編號的任何部分。忘記秘碼請聯絡中隊指揮官重設。</p>
       <ErrorBox msg={err} />
-      <button className="btn-primary w-full py-2.5" disabled={busy || !pin || !pin2 || (!first && !oldPin)} data-testid="button-set-pin">{busy ? '儲存中…' : '設定 PIN Save'}</button>
+      <button className="btn-primary w-full py-2.5" disabled={busy || !pin || !pin2 || (!first && !oldPin)} data-testid="button-set-pin">{busy ? '儲存中…' : '設定秘碼 Save'}</button>
     </form>
   );
 }

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { PinForm } from './PinForm';
-import { call, fmtDate, fmtDT, mealProvided, splitList, splitShifts, transportProvided, zh, STATUS_LABEL, OP_STATUS, PARK_STATUS, OVN_STATUS, type MyQuota, type Operation, type Registration, type User } from './api';
+import { call, fmtDate, fmtDT, mealProvided, splitList, transportProvided, parkingProvided, zh, STATUS_LABEL, OP_STATUS, PARK_STATUS, OVN_STATUS, type MyQuota, type Operation, type Registration, type User } from './api';
+import { PARKING_HQ_HINT, OVERNIGHT_HQ_HINT } from './quotaSuggest';
 import { Badge, Empty, ErrorBox, Info, Modal, Spinner, Tabs } from './ui';
 
 function Sec({ t, children }: { t: string; children: React.ReactNode }) {
@@ -16,8 +17,8 @@ export function OpDetails({ op }: { op: Partial<Operation> }) {
   const dress = [op.uniform, splitList(op.dress_extras).map(zh).join('、') && `另備：${splitList(op.dress_extras).map(zh).join('、')}`, op.dress_code].filter(Boolean).join('\n');
   const meal = [op.meal_mode && zh(op.meal_mode), op.meals].filter(Boolean).join('：');
   const tr = transportProvided(op)
-    ? [`提供交通接送`, op.pickup_time && `去車時間：${op.pickup_time}`, op.pickup_point && `上車地點：${op.pickup_point}`, op.vehicles && `車輛：\n${op.vehicles}`, op.transport].filter(Boolean).join('\n')
-    : [op.transport_mode && zh(op.transport_mode), op.transport].filter(Boolean).join('：');
+    ? [`提供交通接送`, op.pickup_time && `去車時間：${op.pickup_time}`, op.vehicles && `車輛：\n${op.vehicles}`].filter(Boolean).join('\n')
+    : [op.transport_mode && zh(op.transport_mode)].filter(Boolean).join('：');
   return (
     <div className="space-y-3">
       <Sec t="時 Time">
@@ -28,12 +29,7 @@ export function OpDetails({ op }: { op: Partial<Operation> }) {
       <Sec t="地 Location">
         <Info label="集合地點" value={op.assembly_point} />
         <Info label="行動地點" value={op.location} />
-        {op.map_url && (
-          <div className="grid grid-cols-[5.5rem_1fr] gap-2 py-1 text-sm">
-            <dt className="text-slate-500">地圖 Map</dt>
-            <dd><a className="text-navy-600 underline" href={op.map_url} target="_blank" rel="noreferrer">開啟地圖</a></dd>
-          </div>
-        )}
+        
       </Sec>
       <Sec t="人 Manpower">
         <Info label="帶隊長官" value={op.oic} />
@@ -62,38 +58,52 @@ export function OpDetails({ op }: { op: Partial<Operation> }) {
 }
 
 function RegisterForm({ op, onDone }: { op: Operation; onDone: (r: Registration) => void }) {
-  const shifts = splitShifts(op.shifts);
   const hasMeal = mealProvided(op), hasTr = transportProvided(op);
-  const [f, setF] = useState({ shift: shifts.length === 1 ? shifts[0] : '', meal: hasMeal, meal_pref: '一般 Normal', parking: false, vehicle_no: '', vehicle_type: '私家車', vehicle_other: '', contact_phone: '', park_from: op.muster_time || '', park_to: op.dismiss_time || '', overnight: false, remarks: '' });
+  const [f, setF] = useState({ shift: '', meal: hasMeal, meal_pref: '一般 Normal', parking: false, vehicle_no: '', vehicle_type: '私家車', vehicle_other: '', contact_phone: '', park_from: op.muster_time || '', park_to: op.dismiss_time || '', overnight: false, remarks: '', early_leave: false, late_arrival: false, self_arrive: false });
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
   const set = (k: string, v: unknown) => setF((p) => ({ ...p, [k]: v }));
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     setErr('');
-    if (shifts.length && !f.shift) return setErr('請選擇更次 Please select a shift');
     if (f.parking && !f.vehicle_no.trim()) return setErr('請填寫車牌號碼 Vehicle No.');
     if (f.parking && !/^[2-9]\d{7}$/.test(f.contact_phone.replace(/\s/g, ''))) return setErr('泊車申請須填寫 8 位聯絡電話 Contact Phone');
     if (f.parking && f.vehicle_type === '其他' && !f.vehicle_other.trim()) return setErr('請說明車種 Vehicle Type');
     setBusy(true);
-    const { vehicle_other, ...rest } = f;
+    const { vehicle_other, early_leave, late_arrival, self_arrive, ...rest } = f;
     const vehicle_type = f.vehicle_type === '其他' ? `其他：${vehicle_other.trim()}` : f.vehicle_type;
-    try { onDone(await call<Registration>('register', { op_id: op.id, ...rest, vehicle_type })); }
+    try {
+      onDone(await call<Registration>('register', {
+        op_id: op.id, ...rest, vehicle_type, shift: '',
+        early_leave: early_leave ? 'Y' : '',
+        late_arrival: late_arrival ? 'Y' : '',
+        self_arrive: self_arrive ? 'Y' : '',
+      }));
+    }
     catch (x) { setErr((x as Error).message); }
     finally { setBusy(false); }
   };
   return (
     <form onSubmit={submit} className="space-y-4">
-      {shifts.length > 0 && (
-        <fieldset>
-          <legend className="label">更次 Shift *</legend>
-          <div className="flex flex-wrap gap-2">
-            {shifts.map((s) => (
-              <label key={s} className={`cursor-pointer rounded-md border px-3 py-2 text-sm ${f.shift === s ? 'border-navy-600 bg-navy-50 text-navy-800' : 'border-slate-300'}`}>
-                <input type="radio" name="shift" className="sr-only" checked={f.shift === s} onChange={() => set('shift', s)} data-testid={`radio-shift-${s}`} />
-                {s}
+      {(op.allow_early_leave === 'Y' || op.allow_late_arrival === 'Y' || op.allow_self_arrive === 'Y') && (
+        <fieldset data-testid="reg-time-ticks">
+          <legend className="label">報更時間 Attendance</legend>
+          <div className="flex flex-wrap gap-3">
+            {op.allow_early_leave === 'Y' && (
+              <label className="flex items-center gap-2 text-sm">
+                <input type="checkbox" checked={f.early_leave} onChange={(e) => set('early_leave', e.target.checked)} data-testid="checkbox-early-leave" /> 早走 Early Leave
               </label>
-            ))}
+            )}
+            {op.allow_late_arrival === 'Y' && (
+              <label className="flex items-center gap-2 text-sm">
+                <input type="checkbox" checked={f.late_arrival} onChange={(e) => set('late_arrival', e.target.checked)} data-testid="checkbox-late-arrival" /> 遲到 Late Arrival
+              </label>
+            )}
+            {op.allow_self_arrive === 'Y' && (
+              <label className="flex items-center gap-2 text-sm">
+                <input type="checkbox" checked={f.self_arrive} onChange={(e) => set('self_arrive', e.target.checked)} data-testid="checkbox-self-arrive" /> 自行到場 Self Arrive
+              </label>
+            )}
           </div>
         </fieldset>
       )}
@@ -112,12 +122,12 @@ function RegisterForm({ op, onDone }: { op: Operation; onDone: (r: Registration)
         <div data-testid="text-hq-transport">
           <span className="label">總部去車 HQ Transport</span>
           {hasTr ? (
-            <p className="whitespace-pre-line text-sm text-slate-700">{[op.pickup_time && `去車時間：${op.pickup_time}`, op.pickup_point && `上車地點：${op.pickup_point}`, op.vehicles && `車輛：${op.vehicles}`].filter(Boolean).join('\n') || '提供接送'}</p>
+            <p className="whitespace-pre-line text-sm text-slate-700">{[op.pickup_time && `去車時間：${op.pickup_time}`, op.vehicles && `車輛：${op.vehicles}`].filter(Boolean).join('\n') || '提供接送'}</p>
           ) : <p className="text-sm text-slate-600">不設總部去車</p>}
         </div>
-        <div className="sm:col-span-2">
+        {parkingProvided(op) && <div className="sm:col-span-2">
           <label className="flex items-center gap-2 text-sm">
-            <input type="checkbox" checked={f.parking} onChange={(e) => set('parking', e.target.checked)} data-testid="checkbox-parking" /> 申請總部泊車 HQ Temporary Parking
+            <input type="checkbox" checked={f.parking} onChange={(e) => { const on = e.target.checked; if (on) window.alert(PARKING_HQ_HINT); set('parking', on); }} data-testid="checkbox-parking" /> 申請總部泊車 HQ Temporary Parking
           </label>
           {f.parking && (
             <div className="mt-2 grid grid-cols-2 gap-2">
@@ -134,11 +144,11 @@ function RegisterForm({ op, onDone }: { op: Operation; onDone: (r: Registration)
               <p className="col-span-2 text-xs text-slate-500">泊車須經直屬長官審核及總部批准，未獲批准前不可駛入或停泊。須持有有效車輛牌照及第三者保險；總部不設通宵泊車。電話只用作是次泊車申請（個人資料（私隱）條例 PDPO）。</p>
             </div>
           )}
-        </div>
+        </div>}
         {op.overnight_allowed === 'Y' && (
           <div className="sm:col-span-2">
             <label className="flex items-center gap-2 text-sm">
-              <input type="checkbox" checked={f.overnight} onChange={(e) => set('overnight', e.target.checked)} data-testid="checkbox-overnight" /> 需要夜間逗留 Overnight Stay（{op.overnight_location || '指定地點'}）
+              <input type="checkbox" checked={f.overnight} onChange={(e) => { const on = e.target.checked; if (on) window.alert(OVERNIGHT_HQ_HINT); set('overnight', on); }} data-testid="checkbox-overnight" /> 需要夜間逗留 Overnight Stay（{op.overnight_location || '指定地點'}）
             </label>
           </div>
         )}

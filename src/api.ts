@@ -17,17 +17,22 @@ export type QuotaKey = `q_${'kb1' | 'kb2' | 'kb3' | 'kb4'}_${'main' | 'reserve'}
 export const qKey = (p: string, kind: 'main' | 'reserve') => `q_${p.toLowerCase()}_${kind}` as QuotaKey;
 export const hasQuota = (op: Partial<Operation>) => QUOTA_PLATOONS.some((p) => Number(op[qKey(p, 'main')] || 0) > 0 || Number(op[qKey(p, 'reserve')] || 0) > 0);
 export interface Operation {
-  id: string; title: string; type: string; date: string; muster_time: string; dismiss_time: string;
+  id: string; title: string; type: string; date: string; date_end: string; muster_time: string; dismiss_time: string;
   assembly_point: string; location: string; map_url: string; dress_code: string; equipment: string;
-  meals: string; rest_area: string; transport: string; parking: string; manpower: string; shifts: string;
+  meals: string; rest_area: string; transport: string; parking: string; manpower: string; manpower_total: string;
+  recruit_officers: string; shifts: string;
   qualifications: string; oic: string; contact: string; deadline: string; approval: string; status: string;
   remarks: string; created_by?: string; created_at?: string;
   parking_location: string; overnight_allowed: string; overnight_location: string; overnight_from: string; overnight_to: string;
-  q_kb1_main: string; q_kb1_reserve: string; q_kb2_main: string; q_kb2_reserve: string;
+  q_kb0_main: string; q_kb1_main: string; q_kb1_reserve: string; q_kb2_main: string; q_kb2_reserve: string;
   q_kb3_main: string; q_kb3_reserve: string; q_kb4_main: string; q_kb4_reserve: string;
   reserve_order: string; finalized_at?: string; finalized_by?: string;
-  op_start: string; deputy: string; uniform: string; dress_extras: string; meal_mode: string;
+  op_start: string; deputy: string; third_ic: string; uniform: string; dress_extras: string; meal_mode: string;
   transport_mode: string; pickup_point: string; pickup_time: string; vehicles: string; stand_down?: string;
+  home_team: string; kb_is_main: string;
+  allow_early_leave: string; allow_late_arrival: string; allow_self_arrive: string;
+  parking_provided: string;
+  vehicle_driver: string; vehicle_phone: string; vehicle_kind: string; vehicle_plate: string;
   counts?: Counts; my?: Registration | null; can_register?: boolean; my_quota?: MyQuota;
 }
 export interface Registration {
@@ -37,6 +42,7 @@ export interface Registration {
   admin_remarks: string; created_at: string; updated_at: string;
   park_from: string; park_to: string; overnight: string;
   vehicle_type?: string; contact_phone?: string; park_status?: string; overnight_status?: string;
+  early_leave?: string; late_arrival?: string; self_arrive?: string;
   op?: Partial<Operation>;
 }
 export interface Member {
@@ -128,14 +134,59 @@ export const parseOrder = (s?: string) => {
 export interface FinalizeResult { op_id: string; finalized_at: string; filled: { reg_id: string; cas_no: string; name: string; from: string; to: string }[]; confirmed: number; pending: number; reserve_left: number; manpower: number }
 
 // 衣 Dress
-export const UNIFORMS = ['長袖行動制服 Long-sleeve Operational Uniform', '短袖行動制服 Short-sleeve Operational Uniform', '長袖訓練制服 Long-sleeve Training Uniform', '短袖訓練制服 Short-sleeve Training Uniform', '戶外制服 Outdoor Uniform', 'No.1 制服 No.1 Uniform', '便服 Civilian Clothes'];
-export const DRESS_EXTRAS = ['頭盔 Helmet', '手套 Gloves', '太陽帽 Sun Hat', '水袋 Water Bag', '藥袋 First Aid Pouch', '反光手袖 Reflective Armband', '反光衣 Reflective Vest'];
+export const UNIFORMS = [
+  '長袖行動制服 Long-sleeve Operational Uniform',
+  '短袖行動制服 Short-sleeve Operational Uniform',
+  '戶外制服 Outdoor Uniform',
+  'No.1 民安隊制服 No.1 CAS Uniform',
+  '便服 Civilian Clothes',
+];
+export const DRESS_EXTRAS = [
+  '皮鞋 Leather Shoes', '短靴 Ankle Boots', '長靴 Boots',
+  '軟帽 Soft Cap', '太陽帽 Sun Hat', '頭盔 Helmet',
+  '反光衣 Reflective Vest', '反光袖 Reflective Armband',
+  '水樽袋 Water Bottle Bag', '藥糧袋 First Aid / Ration Pouch',
+  '電筒 Torch', '肩燈 Shoulder Light', '風褸 Windbreaker',
+  '皮手套 Leather Gloves',
+];
+export const TIME_TICK_OPTIONS = [
+  { key: 'allow_early_leave', label: '早走 Early Leave' },
+  { key: 'allow_late_arrival', label: '遲到 Late Arrival' },
+  { key: 'allow_self_arrive', label: '自行到場 Self Arrive' },
+] as const;
 // 食 Meals
 export const MEAL_MODES = ['自備 Self-provided', '外賣 Takeaway', '總部訂飯 HQ Meal Order'];
 export const mealProvided = (op: Partial<Operation>) => !!op.meal_mode && !op.meal_mode.startsWith('自備');
 // 行 Transport
 export const TRANSPORT_MODES = ['自行前往 Own Arrangement', '提供交通接送 Transport Provided'];
 export const transportProvided = (op: Partial<Operation>) => (op.transport_mode || '').startsWith('提供');
+export const parkingProvided = (op: Partial<Operation>) => (op.parking_provided || 'Y') !== 'N';
+export const fmtDateZh = (d: string) => {
+  if (!d) return '';
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(d);
+  if (!m) return fmtDate(d);
+  const dt = new Date(d.slice(0, 10) + 'T00:00:00');
+  if (isNaN(dt.getTime())) return d;
+  const WEEK = ['日', '一', '二', '三', '四', '五', '六'];
+  return m[1] + '年' + Number(m[2]) + '月' + Number(m[3]) + '日（' + WEEK[dt.getDay()] + '）';
+};
+export const dayNum = (d: string) => {
+  const m = /-(\d{2})$/.exec((d || '').slice(0, 10));
+  return m ? String(Number(m[1])) : '';
+};
+/** deadline 存 datetime；介面只顯示／輸入時分時，拼上開始日期 */
+export const deadlineTimeOf = (deadline: string) => {
+  if (!deadline) return '';
+  const m = /T(\d{2}:\d{2})/.exec(deadline);
+  if (m) return m[1];
+  if (/^\d{2}:\d{2}$/.test(deadline)) return deadline;
+  return '';
+};
+export const combineDeadline = (date: string, time: string) => {
+  if (!time) return '';
+  if (!date) return time;
+  return date.slice(0, 10) + 'T' + time.slice(0, 5);
+};
 export const splitList = (s?: string) => (s || '').split(/[,，\n]/).map((x) => x.trim()).filter(Boolean);
 export const zh = (s?: string) => (s || '').split(' ')[0];
 
