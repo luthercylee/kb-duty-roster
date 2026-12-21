@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { call, OVN_STATUS, PARK_STATUS, type Operation, type Registration } from './api';
 import { loadOfficer, makeOvernight, makeParking, overnightPeriod, overnightRegs, parkingRegs, parkingWarnings, saveOfficer, workingDaysBefore, hhmm, type Officer } from './forms';
+import { PARKING_HQ_HINT, OVERNIGHT_HQ_HINT } from './quotaSuggest';
 import { ErrorBox, Modal, Tabs } from './ui';
 
 function OfficerBox({ o, set, kind }: { o: Officer; set: (o: Officer) => void; kind: 'park' | 'ovn' }) {
@@ -40,8 +41,9 @@ export default function FormsPanel({ op, regs, onClose, onSaved }: { op: Operati
   const d = new Date(op.date + 'T00:00:00');
   const opWarn = parkingWarnings(op);
   const toSubmit = pk.filter((r) => r.park_status !== 'no_support' && r.park_status !== 'rejected');
-  const gen = async (fn: () => Promise<void>) => {
+  const gen = async (fn: () => Promise<void>, hint?: string) => {
     if (!o.name) return setErr('請先填寫長官姓名');
+    if (hint) window.alert(hint);
     setErr(''); setBusy('gen');
     try { await fn(); } catch (e) { setErr('未能生成文件：' + (e as Error).message); } finally { setBusy(''); }
   };
@@ -85,7 +87,7 @@ export default function FormsPanel({ op, regs, onClose, onSaved }: { op: Operati
             )}
             <p className="text-xs text-slate-500">每位申請人一份 Annex C（多於一份會打包成 ZIP）。甲部「申請人簽署」及乙部「長官簽署」須親筆簽署後，由長官自行於停泊日期前最少 3 個工作天（不多於一個月）電郵至 aco-go5@cas.gov.hk 或傳真 2576 3021。四級或以上長官可自行簽署乙部。</p>
             <div className="flex flex-wrap gap-2">
-              <button className="btn-primary flex-1" disabled={!toSubmit.length || busy === 'gen'} onClick={genPark} data-testid="button-gen-parking">{busy === 'gen' ? '生成中…' : `生成泊車申請表 Word（${toSubmit.length}）`}</button>
+              <button className="btn-primary flex-1" disabled={!toSubmit.length || busy === 'gen'} onClick={() => { window.alert(PARKING_HQ_HINT); genPark(); }} data-testid="button-gen-parking">{busy === 'gen' ? '生成中…' : `生成泊車申請表 Word（${toSubmit.length}）`}</button>
             </div>
           </>
         ) : (
@@ -114,7 +116,7 @@ export default function FormsPanel({ op, regs, onClose, onSaved }: { op: Operati
             )}
             <p className="text-xs text-slate-500">總部 2300–0700 關閉。表格由高級行動及訓練主任核准後交總務室；逗留人士須在大堂「夜間逗留登記冊」登記。</p>
             <div className="flex flex-wrap gap-2">
-              <button className="btn-primary flex-1" disabled={!ov.length || busy === 'gen'} onClick={() => gen(() => makeOvernight(op, ov, o, ovReason))} data-testid="button-gen-overnight">{busy === 'gen' ? '生成中…' : `生成夜間逗留申請表 Word（${ov.length} 人）`}</button>
+              <button className="btn-primary flex-1" disabled={!ov.length || busy === 'gen'} onClick={() => gen(() => makeOvernight(op, ov, o, ovReason), OVERNIGHT_HQ_HINT)} data-testid="button-gen-overnight">{busy === 'gen' ? '生成中…' : `生成夜間逗留申請表 Word（${ov.length} 人）`}</button>
             </div>
           </>
         )}
