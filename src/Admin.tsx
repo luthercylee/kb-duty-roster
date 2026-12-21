@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import * as XLSX from 'xlsx';
-import { call, DRESS_EXTRAS, fmtDate, fmtDT, hasQuota, MEAL_MODES, parseOrder, splitList, TRANSPORT_MODES, transportProvided, UNIFORMS, zh, type FinalizeResult, OP_STATUS, OP_TYPES, PLATOONS, qKey, QUOTA_PLATOONS, splitShifts, STATUS_LABEL, type Member, type Operation, type Registration, type User } from './api';
+import { call, DRESS_EXTRAS, fmtDate, fmtDateZh, fmtDT, dayNum, deadlineTimeOf, combineDeadline, hasQuota, MEAL_MODES, parseOrder, splitList, TRANSPORT_MODES, transportProvided, parkingProvided, UNIFORMS, TIME_TICK_OPTIONS, zh, type FinalizeResult, OP_STATUS, OP_TYPES, PLATOONS, qKey, QUOTA_PLATOONS, splitShifts, STATUS_LABEL, type Member, type Operation, type Registration, type User } from './api';
+import { suggestQuotas, mainQuotaTotal, PARKING_HQ_HINT, OVERNIGHT_HQ_HINT, type QuotaTeam } from './quotaSuggest';
 import { OpDetails } from './Member';
 import FormsPanel from './FormsPanel';
 import Reports, { nominalRollRows } from './Reports';
@@ -8,12 +9,16 @@ import { waRecruit, waReminder, waRoster } from './whatsapp';
 import { Badge, ConfirmDelete, Empty, ErrorBox, Modal, Spinner, Tabs, exportXlsx } from './ui';
 
 const EMPTY_OP: Partial<Operation> = {
-  title: '', type: OP_TYPES[0], date: '', muster_time: '', dismiss_time: '', assembly_point: '', location: '', map_url: '',
-  dress_code: '', equipment: '', meals: '', rest_area: '', transport: '', parking: '', manpower: '',
+  title: '', type: OP_TYPES[0], date: '', date_end: '', muster_time: '', dismiss_time: '', assembly_point: '', location: '', map_url: '',
+  dress_code: '', equipment: '', meals: '', rest_area: '', transport: '', parking: '', manpower: '', manpower_total: '', recruit_officers: '',
   shifts: '', qualifications: '', oic: '', contact: '', deadline: '', approval: 'auto', status: 'open', remarks: '',
   parking_location: '民安隊總部 CAS HQ', overnight_allowed: 'N', overnight_location: '', overnight_from: '', overnight_to: '',
-  q_kb1_main: '', q_kb1_reserve: '', q_kb2_main: '', q_kb2_reserve: '', q_kb3_main: '', q_kb3_reserve: '', q_kb4_main: '', q_kb4_reserve: '', reserve_order: 'KB1>KB2>KB3>KB4',
-  op_start: '', deputy: '', uniform: '', dress_extras: '', meal_mode: '', transport_mode: '', pickup_point: '', pickup_time: '', vehicles: '', stand_down: '',
+  q_kb0_main: '0', q_kb1_main: '', q_kb1_reserve: '', q_kb2_main: '', q_kb2_reserve: '', q_kb3_main: '', q_kb3_reserve: '', q_kb4_main: '', q_kb4_reserve: '', reserve_order: 'KB1>KB2>KB3>KB4',
+  op_start: '', deputy: '', third_ic: '', uniform: '', dress_extras: '', meal_mode: '', transport_mode: '', pickup_point: '', pickup_time: '', vehicles: '', stand_down: '',
+  home_team: 'KB1', kb_is_main: 'Y',
+  allow_early_leave: '', allow_late_arrival: '', allow_self_arrive: '',
+  parking_provided: 'N',
+  vehicle_driver: '', vehicle_phone: '', vehicle_kind: '', vehicle_plate: '',
 };
 
 /** 後備次序 Reserve priority editor */
@@ -44,15 +49,26 @@ function ReserveOrder({ f, set }: { f: Partial<Operation>; set: (v: string) => v
 }
 
 /** 分隊名額設定 Platoon quota editor */
+/** 分隊名額設定 Platoon quota editor（含 KB0） */
 function QuotaEditor({ f, set }: { f: Partial<Operation>; set: (k: keyof Operation, v: string) => void }) {
   const need = Math.floor(Number(f.manpower || 0));
-  const sum = (kind: 'main' | 'reserve') => QUOTA_PLATOONS.reduce((a, p) => a + Number(f[qKey(p, kind)] || 0), 0);
+  const kb0 = Math.floor(Number(f.q_kb0_main || 0));
+  const sumPlatoon = (kind: 'main' | 'reserve') => QUOTA_PLATOONS.reduce((a, p) => a + Number(f[qKey(p, kind)] || 0), 0);
+  const mainTotal = mainQuotaTotal(f as Record<string, string>, f.q_kb0_main);
   return (
     <div className="sm:col-span-2">
       <div className="overflow-hidden rounded-md border border-slate-200">
         <table className="w-full border-collapse text-sm">
           <thead className="bg-slate-50"><tr><th className="th">分隊 Platoon</th><th className="th">正選 Main</th><th className="th">後備 Reserve</th></tr></thead>
           <tbody>
+            <tr>
+              <td className="td font-medium text-navy-800">KB0</td>
+              <td className="td">
+                <input type="number" min={0} step={1} inputMode="numeric" className="input !w-24 py-1" placeholder="0"
+                  value={f.q_kb0_main ?? '0'} onChange={(e) => set('q_kb0_main', e.target.value)} data-testid="input-quota-KB0-main" />
+              </td>
+              <td className="td text-slate-400">—</td>
+            </tr>
             {QUOTA_PLATOONS.map((p) => (
               <tr key={p}>
                 <td className="td font-medium text-navy-800">{p}</td>
@@ -64,17 +80,21 @@ function QuotaEditor({ f, set }: { f: Partial<Operation>; set: (k: keyof Operati
                 ))}
               </tr>
             ))}
-            <tr className="bg-slate-50 font-semibold"><td className="td">合計 Total</td><td className="td" data-testid="text-quota-main-total">{sum('main')} / {need || '—'}</td><td className="td">{sum('reserve')}</td></tr>
+            <tr className="bg-slate-50 font-semibold">
+              <td className="td">合計 Total{kb0 ? '（含 KB0）' : '（KB1–4）'}</td>
+              <td className="td" data-testid="text-quota-main-total">{mainTotal} / {need || '—'}</td>
+              <td className="td">{sumPlatoon('reserve')}</td>
+            </tr>
           </tbody>
         </table>
       </div>
       {hasQuota(f) && (
-        sum('main') === need && need > 0
-          ? <p className="mt-1 text-xs font-medium text-emerald-700" data-testid="text-quota-check">正選總和 {sum('main')} 人，等於所需人數 {need} 人。</p>
-          : <p className="mt-1 text-xs font-medium text-red-600" data-testid="text-quota-check">{need ? `正選總和 ${sum('main')} 人，與所需人數 ${need} 人不符（${sum('main') > need ? '多' : '差'} ${Math.abs(sum('main') - need)} 人）。` : '請先填寫所需人數。'}</p>
+        mainTotal === need && need > 0
+          ? <p className="mt-1 text-xs font-medium text-emerald-700" data-testid="text-quota-check">正選總和 {mainTotal} 人，等於招募實力（隊員）{need} 人。</p>
+          : <p className="mt-1 text-xs font-medium text-red-600" data-testid="text-quota-check">{need ? `正選總和 ${mainTotal} 人，與招募實力 ${need} 人不符（${mainTotal > need ? '多' : '差'} ${Math.abs(mainTotal - need)} 人）。` : '請先填寫招募實力。'}</p>
       )}
       <p className="mt-1 text-xs text-slate-500">
-        設定任何分隊名額後，系統按分隊編配：先填正選，額滿轉後備，後備亦滿則不接受報名。正選有人退出時，同分隊後備按報名先後自動補上。名額為 0 的分隊不能報名；KB0 指揮層不受分隊名額限制。全部留空則按「所需人數」計算。各分隊正選總和必須等於所需人數，否則不能儲存。
+        揀主隊後會預先填建議名額（可改）。KB0 預設 0；唔係 0 先計入正選總和。正選總和須等於招募實力（隊員數）。全部留空唔可以儲存（請至少用建議名額）。
       </p>
     </div>
   );
@@ -83,106 +103,205 @@ function QuotaEditor({ f, set }: { f: Partial<Operation>; set: (k: keyof Operati
 function F({ label, children, span }: { label: string; children: React.ReactNode; span?: boolean }) {
   return <label className={`block ${span ? 'sm:col-span-2' : ''}`}><span className="label">{label}</span>{children}</label>;
 }
-
 function OpForm({ initial, onSaved }: { initial: Partial<Operation>; onSaved: (op: Operation) => void }) {
   const [f, setF] = useState<Partial<Operation>>({ ...EMPTY_OP, ...initial });
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
+  const [deadlineTime, setDeadlineTime] = useState(() => deadlineTimeOf(initial.deadline || ''));
   const inp = (k: keyof Operation, props: React.InputHTMLAttributes<HTMLInputElement> = {}) => (
     <input className="input" value={(f[k] as string) || ''} onChange={(e) => setF((p) => ({ ...p, [k]: e.target.value }))} data-testid={`input-op-${k}`} {...props} />
   );
   const area = (k: keyof Operation, ph = '') => (
     <textarea rows={2} className="input" placeholder={ph} value={(f[k] as string) || ''} onChange={(e) => setF((p) => ({ ...p, [k]: e.target.value }))} data-testid={`input-op-${k}`} />
   );
+
+  const applySuggest = (next: Partial<Operation>) => {
+    const merged = { ...f, ...next };
+    const members = Math.floor(Number(merged.manpower || 0));
+    const home = (merged.home_team || 'KB1') as QuotaTeam;
+    if (!members || !home) { setF(merged); return; }
+    const kbIsMain = (merged.kb_is_main || 'Y') === 'Y';
+    const s = suggestQuotas(members, home, kbIsMain);
+    const patch: Partial<Operation> = {
+      ...merged,
+      reserve_order: s.reserveOrder,
+      q_kb0_main: merged.q_kb0_main && merged.q_kb0_main !== '' ? merged.q_kb0_main : '0',
+    };
+    (['KB1', 'KB2', 'KB3', 'KB4'] as QuotaTeam[]).forEach((t) => {
+      patch[qKey(t, 'main')] = String(s.mains[t]);
+      patch[qKey(t, 'reserve')] = String(s.reserves[t]);
+    });
+    setF(patch);
+  };
+
   const submit = async (e: React.FormEvent) => {
     e.preventDefault(); setErr('');
-    if (!f.title || !f.date || !f.muster_time) return setErr('請填寫行動名稱、日期及集合時間');
-    if (!f.deadline) return setErr('請填寫報名截止時間');
-    if (hasQuota(f)) {
-      const total = QUOTA_PLATOONS.reduce((a, p) => a + Number(f[qKey(p, 'main')] || 0), 0);
-      const need = Math.floor(Number(f.manpower || 0));
-      if (total !== need) return setErr(`各分隊正選總和（${total}）必須等於所需人數（${need || '未填'}）`);
+    if (!f.title || !f.date || !f.muster_time) return setErr('請填寫行動名稱、開始日期及集合時間');
+    if (!f.date_end) return setErr('請填寫結束日期');
+    if (!deadlineTime) return setErr('請填寫截止報名時間');
+    const deadline = combineDeadline(f.date || '', deadlineTime);
+    const uniforms = splitList(f.uniform);
+    if (!uniforms.length) return setErr('請至少選擇一項制服');
+    const members = Math.floor(Number(f.manpower || 0));
+    if (!members) return setErr('請填寫招募實力（隊員數）');
+    if (!f.home_team) return setErr('請選擇主隊');
+    if (!hasQuota(f)) return setErr('各隊名額唔可以全部留空，請使用建議名額或自行填寫');
+    const total = mainQuotaTotal(f as Record<string, string>, f.q_kb0_main);
+    if (total !== members) return setErr('各分隊正選總和（' + total + '）必須等於招募實力（' + members + '）');
+    const payload: Partial<Operation> = {
+      ...f,
+      deadline,
+      date_end: f.date_end || f.date,
+      status: f.status || 'open',
+      approval: f.approval || 'auto',
+      map_url: '', pickup_point: '', stand_down: '', remarks: '', transport: '', shifts: '',
+    };
+    if (f.vehicle_driver || f.vehicle_phone || f.vehicle_kind || f.vehicle_plate) {
+      payload.vehicles = [
+        f.vehicle_plate && ('車牌：' + f.vehicle_plate),
+        f.vehicle_kind && ('類型：' + f.vehicle_kind),
+        f.vehicle_driver && ('司機：' + f.vehicle_driver),
+        f.vehicle_phone && ('電話：' + f.vehicle_phone),
+      ].filter(Boolean).join(' / ');
     }
     setBusy(true);
-    try { onSaved(await call<Operation>('admin.saveOperation', { op: f })); }
+    try { onSaved(await call<Operation>('admin.saveOperation', { op: payload })); }
     catch (x) { setErr((x as Error).message); }
     finally { setBusy(false); }
   };
+
   const H = ({ t }: { t: string }) => <h3 className="border-b border-slate-200 pb-1 text-sm font-semibold text-navy-700 sm:col-span-2">{t}</h3>;
+  const crossDay = !!(f.date && f.date_end && f.date.slice(0, 10) !== f.date_end.slice(0, 10));
+  const startDay = dayNum(f.date || '');
+  const endDay = dayNum(f.date_end || f.date || '');
+  const toggleUniform = (u: string) => {
+    setF((p) => {
+      const cur = splitList(p.uniform);
+      const on = cur.includes(u);
+      const next = cur.filter((x) => x !== u);
+      return { ...p, uniform: (on ? next : [...next, u]).join(',') };
+    });
+  };
   return (
-    <form onSubmit={submit} className="grid gap-3 sm:grid-cols-2">
-      <H t="基本資料 Basic Info" />
+    <form onSubmit={submit} className="grid gap-3 sm:grid-cols-2" data-testid="form-op">
+      <H t="行動名稱 Operation" />
       <F label="行動名稱 Operation Title *" span>{inp('title', { placeholder: '例：維園年宵市場人群管理' })}</F>
-      <F label="行動類別 Type">
+
+      <H t="1. 時 Time" />
+      <F label="開始日期 Start Date *">
+        <input className="input" type="date" value={f.date || ''} data-testid="input-op-date"
+          onChange={(e) => { const date = e.target.value; setF((p) => ({ ...p, date, date_end: p.date_end || date })); }} />
+        {f.date && <p className="mt-1 text-xs text-slate-500" data-testid="text-date-start-zh">{fmtDateZh(f.date)}</p>}
+      </F>
+      <F label="結束日期 End Date *">
+        <input className="input" type="date" value={f.date_end || ''} data-testid="input-op-date_end"
+          onChange={(e) => setF((p) => ({ ...p, date_end: e.target.value }))} />
+        {f.date_end && <p className="mt-1 text-xs text-slate-500" data-testid="text-date-end-zh">{fmtDateZh(f.date_end)}</p>}
+      </F>
+      <F label={'開始時間 Start Time' + (crossDay && startDay ? '（' + startDay + '）' : '')}>{inp('op_start', { type: 'time' })}</F>
+      <F label={'結束時間 End Time' + (crossDay && endDay ? '（' + endDay + '）' : '')}>{inp('dismiss_time', { type: 'time' })}</F>
+      <F label="集合時間 Muster Time *（屬開始日期）">{inp('muster_time', { type: 'time' })}</F>
+      <div className="hidden sm:block" />
+
+      <H t="2. 地 Location" />
+      <F label="行動地點 Operation Location">{inp('location')}</F>
+      <F label="集合地點 Assembly Point">{inp('assembly_point')}</F>
+
+      <H t="3. 人 Manpower" />
+      <F label="行動性質 Type">
         <select className="input" value={f.type} onChange={(e) => setF((p) => ({ ...p, type: e.target.value }))} data-testid="select-op-type">
           {OP_TYPES.map((t) => <option key={t}>{t}</option>)}
         </select>
       </F>
-      <F label="報名截止 Registration Deadline *">{inp('deadline', { type: 'datetime-local' })}</F>
-
-      <H t="1. 時 Time" />
-      <F label="日期 Date *">{inp('date', { type: 'date' })}</F>
-      <F label="集合時間 Muster Time *">{inp('muster_time', { type: 'time' })}</F>
-      <F label="行動開始 Operation Start">{inp('op_start', { type: 'time' })}</F>
-      <F label="行動結束／解散 End / Dismissal">{inp('dismiss_time', { type: 'time' })}</F>
-      <label className="flex items-center gap-2 text-sm sm:col-span-2">
-        <input type="checkbox" checked={f.stand_down === 'Y'} onChange={(e) => setF((p) => ({ ...p, stand_down: e.target.checked ? 'Y' : '' }))} data-testid="checkbox-stand-down" />
-        或直到 Stand Down（結束時間視乎行動情況）
-      </label>
-
-      <H t="2. 地 Location" />
-      <F label="集合地點 Assembly Point">{inp('assembly_point')}</F>
-      <F label="行動地點 Operation Location">{inp('location')}</F>
-      <F label="地圖連結 Map URL" span>{inp('map_url', { type: 'url', placeholder: 'https://maps.google.com/…' })}</F>
-
-      <H t="3. 人 Manpower" />
-      <F label="帶隊長官 Officer-in-Charge">{inp('oic', { placeholder: '例：DC1/KB 陳大文' })}</F>
-      <F label="帶隊副官 Deputy">{inp('deputy', { placeholder: '例：PC-2 李小明' })}</F>
-      <F label="行動招募總人數 Total Manpower *">{inp('manpower', { type: 'number', min: 0 })}</F>
-      <div className="hidden sm:block" />
-      <h4 className="text-xs font-semibold text-slate-600 sm:col-span-2">各分隊正選及後備人數 Platoon Quota</h4>
-      <QuotaEditor f={f} set={(k, v) => setF((p) => ({ ...p, [k]: v }))} />
-      {hasQuota(f) && <ReserveOrder f={f} set={(v) => setF((p) => ({ ...p, reserve_order: v }))} />}
-      <F label="更次 Shifts（選填，逗號分隔）" span>{inp('shifts', { placeholder: '留空 = 不分更；例：上半更,下半更' })}</F>
-
-      <H t="4. 衣 Dress" />
-      <F label="制服 Uniform">
-        <select className="input" value={f.uniform || ''} onChange={(e) => setF((p) => ({ ...p, uniform: e.target.value }))} data-testid="select-op-uniform">
-          <option value="">— 請選擇 —</option>
-          {UNIFORMS.map((u) => <option key={u}>{u}</option>)}
+      <F label="行動總實力 Total Strength" span>{inp('manpower_total', { placeholder: '例：3+67（成個行動總人數）' })}</F>
+      <F label="帶隊長官 OIC">{inp('oic', { placeholder: '例：DC1/KB 陳大文' })}</F>
+      <F label="帶隊副官 2nd-IC">{inp('deputy', { placeholder: '例：PC-2 李小明' })}</F>
+      <F label="3rd-IC">{inp('third_ic', { placeholder: '選填' })}</F>
+      <F label="招募實力 Recruit Strength *">
+        <div className="flex gap-2">
+          <input className="input w-20" type="number" min={0} placeholder="長官" value={f.recruit_officers || ''} data-testid="input-op-recruit_officers"
+            onChange={(e) => { const officers = e.target.value; setF((p) => { const members = p.manpower || '0'; return { ...p, recruit_officers: officers, manpower_total: (officers || '0') + '+' + (members || '0') }; }); }} />
+          <span className="self-center text-slate-500">+</span>
+          <input className="input" type="number" min={0} placeholder="隊員數 *" value={f.manpower || ''} data-testid="input-op-manpower"
+            onChange={(e) => { const manpower = e.target.value; const officers = f.recruit_officers || '0'; applySuggest({ manpower, manpower_total: officers + '+' + (manpower || '0') }); }} />
+        </div>
+        <p className="mt-1 text-xs text-slate-500">格式「長官＋隊員」；報名正選上限取隊員數。</p>
+      </F>
+      <F label="主隊 Home Team *">
+        <select className="input" value={f.home_team || 'KB1'} data-testid="select-op-home-team" onChange={(e) => applySuggest({ home_team: e.target.value })}>
+          {QUOTA_PLATOONS.map((p) => <option key={p} value={p}>{p}</option>)}
         </select>
       </F>
-      <div>
-        <span className="label">另備 Additional Items</span>
-        <div className="flex flex-wrap gap-x-4 gap-y-1 pt-1.5">
-          {DRESS_EXTRAS.map((x) => {
-            const on = splitList(f.dress_extras).includes(x);
+      <F label="KB 是否行動主隊 *">
+        <select className="input" value={f.kb_is_main || 'Y'} data-testid="select-op-kb-is-main" onChange={(e) => applySuggest({ kb_is_main: e.target.value })}>
+          <option value="Y">是（KB 為行動主隊）</option>
+          <option value="N">否（支援友隊）</option>
+        </select>
+      </F>
+      <div className="flex items-end sm:col-span-2">
+        <button type="button" className="btn-outline" data-testid="button-suggest-quota" onClick={() => applySuggest({})}>重新填入建議名額</button>
+      </div>
+      <h4 className="text-xs font-semibold text-slate-600 sm:col-span-2">各分隊正選及後備人數（建議，可改）</h4>
+      <QuotaEditor f={f} set={(k, v) => setF((p) => ({ ...p, [k]: v }))} />
+      {hasQuota(f) && <ReserveOrder f={f} set={(v) => setF((p) => ({ ...p, reserve_order: v }))} />}
+
+      <H t="報更時間 Attendance Options" />
+      <div className="flex flex-wrap gap-3 sm:col-span-2" data-testid="op-time-ticks">
+        {TIME_TICK_OPTIONS.map(({ key, label }) => (
+          <label key={key} className="flex items-center gap-2 text-sm">
+            <input type="checkbox" checked={(f[key] as string) === 'Y'} onChange={(e) => setF((p) => ({ ...p, [key]: e.target.checked ? 'Y' : '' }))} data-testid={'checkbox-op-' + key} />
+            提供「{label}」
+          </label>
+        ))}
+      </div>
+      <H t="4. 衣 Dress" />
+      <div className="sm:col-span-2" data-testid="op-uniforms">
+        <span className="label">制服（可多選）Uniform *</span>
+        <div className="mt-1 flex flex-wrap gap-2">
+          {UNIFORMS.map((u) => {
+            const on = splitList(f.uniform).includes(u);
             return (
-              <label key={x} className="flex items-center gap-1.5 text-sm">
-                <input type="checkbox" checked={on} onChange={() => setF((p) => {
-                  const l = splitList(p.dress_extras).filter((y) => y !== x);
-                  return { ...p, dress_extras: (on ? l : [...l, x]).join(',') };
-                })} data-testid={`checkbox-extra-${zh(x)}`} /> {zh(x)}
+              <label key={u} className={'cursor-pointer rounded-md border px-2.5 py-1.5 text-sm ' + (on ? 'border-navy-600 bg-navy-50 text-navy-800' : 'border-slate-300')}>
+                <input type="checkbox" className="sr-only" checked={on} onChange={() => toggleUniform(u)} />
+                {zh(u)}
               </label>
             );
           })}
         </div>
       </div>
-      <F label="其他裝備／備註 Other Items" span>{area('dress_code', '例：雨具、電筒（以「、」分隔）')}</F>
+      <div className="sm:col-span-2">
+        <span className="label">其他裝備 Extras（可多選）</span>
+        <div className="mt-1 flex flex-wrap gap-2">
+          {DRESS_EXTRAS.map((x) => {
+            const on = splitList(f.dress_extras).includes(x);
+            return (
+              <label key={x} className={'cursor-pointer rounded-md border px-2.5 py-1.5 text-sm ' + (on ? 'border-navy-600 bg-navy-50' : 'border-slate-300')}>
+                <input type="checkbox" className="sr-only" checked={on} onChange={() => {
+                  setF((p) => { const list = splitList(p.dress_extras).filter((y) => y !== x); return { ...p, dress_extras: (on ? list : [...list, x]).join(',') }; });
+                }} />
+                {zh(x)}
+              </label>
+            );
+          })}
+        </div>
+      </div>
+      <F label="其他裝備／備註 Other Items" span>{area('dress_code', '例：雨具')}</F>
 
       <H t="5. 食 Meals" />
-      <F label="膳食安排 Meal Arrangement">
+      <F label="膳食安排 Meal">
         <select className="input" value={f.meal_mode || ''} onChange={(e) => setF((p) => ({ ...p, meal_mode: e.target.value }))} data-testid="select-op-meal">
           <option value="">— 請選擇 —</option>
           {MEAL_MODES.map((m) => <option key={m}>{m}</option>)}
         </select>
       </F>
-      <F label="膳食備註 Meal Details">{inp('meals', { placeholder: '例：19:00 派飯盒' })}</F>
+      <F label="膳食資料 Meal Details">{inp('meals', { placeholder: '例：19:00 派飯盒' })}</F>
 
-      <H t="6. 住 Overnight Stay" />
-      <F label="夜間逗留 Overnight Stay">
-        <select className="input" value={f.overnight_allowed} onChange={(e) => setF((p) => ({ ...p, overnight_allowed: e.target.value }))} data-testid="select-op-overnight">
-          <option value="N">不設 Not available</option><option value="Y">可申請 Available</option>
+      <H t="6. 住 Overnight" />
+      <F label="總部夜間逗留 Overnight">
+        <select className="input" value={f.overnight_allowed} data-testid="select-op-overnight"
+          onChange={(e) => { const overnight_allowed = e.target.value; if (overnight_allowed === 'Y') window.alert(OVERNIGHT_HQ_HINT); setF((p) => ({ ...p, overnight_allowed })); }}>
+          <option value="N">不提供 Not Provided</option>
+          <option value="Y">提供 Provided</option>
         </select>
       </F>
       {f.overnight_allowed === 'Y' ? <>
@@ -200,25 +319,28 @@ function OpForm({ initial, onSaved }: { initial: Partial<Operation>; onSaved: (o
       </F>
       {transportProvided(f) ? <>
         <F label="去車時間 Departure Time">{inp('pickup_time', { type: 'time' })}</F>
-        <F label="上車地點 Pick-up Point">{inp('pickup_point', { placeholder: '例：九龍區總部' })}</F>
-        <F label="車牌及司機資料 Vehicle & Driver（每行一架）" span>{area('vehicles', '例：AB1234 / 司機 陳大文 / 9123 4567')}</F>
-      </> : <div className="hidden sm:block" />}
-      <F label="交通備註 Transport Remarks">{inp('transport', { placeholder: '例：自行前往集合點' })}</F>
-      <F label="隊員自駕泊車地點 Parking Location">{inp('parking_location', { placeholder: '民安隊總部 CAS HQ' })}</F>
+        <F label="司機名稱 Driver">{inp('vehicle_driver', { placeholder: '姓名' })}</F>
+        <F label="司機電話 Phone">{inp('vehicle_phone', { placeholder: '8 位電話' })}</F>
+        <F label="車輛類型 Vehicle Type">{inp('vehicle_kind', { placeholder: '例：小巴／私家車' })}</F>
+        <F label="車牌 Plate">{inp('vehicle_plate', { placeholder: '例：AB1234' })}</F>
+      </> : null}
+      <F label="總部泊車申請 Parking">
+        <select className="input" value={f.parking_provided || 'N'} data-testid="select-op-parking-provided"
+          onChange={(e) => { const parking_provided = e.target.value; if (parking_provided === 'Y') window.alert(PARKING_HQ_HINT); setF((p) => ({ ...p, parking_provided })); }}>
+          <option value="N">不提供 Not Provided</option>
+          <option value="Y">提供 Provided</option>
+        </select>
+      </F>
+      {parkingProvided(f) ? (
+        <F label="隊員自駕泊車地點 Parking Location">{inp('parking_location', { placeholder: '民安隊總部 CAS HQ' })}</F>
+      ) : <div className="hidden sm:block" />}
 
-      <H t="其他 Others" />
-      <F label="批核方式 Approval">
-        <select className="input" value={f.approval} onChange={(e) => setF((p) => ({ ...p, approval: e.target.value }))} data-testid="select-op-approval">
-          <option value="auto">自動確認（額滿轉後備）Auto</option>
-          <option value="manual">PC 逐一批核 Manual</option>
-        </select>
+      <H t="截止報名 Registration Deadline" />
+      <F label="截止報名時間 *（時分）">
+        <input className="input" type="time" value={deadlineTime} data-testid="input-op-deadline" onChange={(e) => setDeadlineTime(e.target.value)} />
+        <p className="mt-1 text-xs text-slate-500">必填；按開始日期組合儲存。現值：{deadlineTime && f.date ? combineDeadline(f.date, deadlineTime) : '—'}</p>
       </F>
-      <F label="狀態 Status">
-        <select className="input" value={f.status} onChange={(e) => setF((p) => ({ ...p, status: e.target.value }))} data-testid="select-op-status">
-          {Object.entries(OP_STATUS).map(([k, v]) => <option key={k} value={k}>{v.zh}</option>)}
-        </select>
-      </F>
-      <F label="備註 Remarks" span>{area('remarks')}</F>
+
       <div className="space-y-2 sm:col-span-2">
         <ErrorBox msg={err} />
         <button className="btn-accent w-full py-2.5" disabled={busy} data-testid="button-save-op">{busy ? '儲存中…' : '儲存行動 Save'}</button>
@@ -226,7 +348,6 @@ function OpForm({ initial, onSaved }: { initial: Partial<Operation>; onSaved: (o
     </form>
   );
 }
-
 function AddReg({ op, onAdded }: { op: Operation; onAdded: () => void }) {
   const [cas, setCas] = useState('');
   const [err, setErr] = useState('');
@@ -531,10 +652,29 @@ function Members({ user }: { user: User }) {
   const [q, setQ] = useState('');
   const [pf, setPf] = useState('');
   const [resetCas, setResetCas] = useState('');
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [confirmBatch, setConfirmBatch] = useState(false);
+  const isCommander = user.role === 'admin';
   const resetPin = async (cas: string) => {
     setErr(''); setMsg('');
-    try { await call('admin.resetPin', { cas_no: cas }); setMsg(`已重設 ${cas} 的 PIN，該隊員下次可用 CAS No. 登入並重新設定。`); setResetCas(''); load(); }
-    catch (e) { setErr((e as Error).message); }
+    try {
+      await call('admin.resetPin', { cas_no: cas });
+      setMsg(`已重設 ${cas} 的秘碼，該人員下次可用隊員編號 + 職位 Title 登入並重新設定 6 位秘碼。`);
+      setResetCas('');
+      load();
+    } catch (e) { setErr((e as Error).message); }
+  };
+  const resetSelected = async () => {
+    setErr(''); setMsg('');
+    const cas_nos = [...selected];
+    if (!cas_nos.length) return;
+    try {
+      const r = await call<{ reset: number; missing?: string[] }>('admin.resetPin', { cas_nos });
+      setMsg(`已重設 ${r.reset} 人的秘碼（下次用隊員編號 + Title 登入）。${r.missing?.length ? `找不到：${r.missing.join(', ')}` : ''}`);
+      setSelected(new Set());
+      setConfirmBatch(false);
+      load();
+    } catch (e) { setErr((e as Error).message); }
   };
   const load = useCallback(() => { call<Member[]>('admin.listMembers').then(setRows).catch((e) => setErr(e.message)); }, []);
   useEffect(load, [load]);
@@ -551,7 +691,7 @@ function Members({ user }: { user: User }) {
         platoon: pick(r, ['platoon', 'Platoon', '分隊']),
         gender: pick(r, ['gender', 'Gender', '性別']),
         qualifications: pick(r, ['qualifications', '資格']),
-      })).filter((m) => m.cas_no && m.name); // 懸空職位（無 CAS No.）略過
+      })).filter((m) => m.cas_no && m.name);
       if (!members.length) throw new Error('檔案內找不到 CAS No. 及姓名欄位');
       const r = await call<{ added: number; updated: number; cleared?: number }>('admin.importMembers', { members });
       setMsg(`已匯入：新增 ${r.added} 人，更新 ${r.updated} 人${r.cleared ? `，${r.cleared} 位舊職位持有人已清空職位` : ''}`);
@@ -559,6 +699,25 @@ function Members({ user }: { user: User }) {
     } catch (e) { setErr((e as Error).message); }
   };
   const list = (rows || []).filter((m) => (!pf || m.platoon === pf) && (!q || (m.name + m.cas_no + m.title).includes(q)));
+  const allCas = list.map((m) => m.cas_no);
+  const allSelected = allCas.length > 0 && allCas.every((c) => selected.has(c));
+  const toggleAll = () => {
+    if (allSelected) setSelected(new Set());
+    else setSelected(new Set(allCas));
+  };
+  const toggleOne = (cas: string) => {
+    setSelected((prev) => {
+      const n = new Set(prev);
+      if (n.has(cas)) n.delete(cas); else n.add(cas);
+      return n;
+    });
+  };
+  const roleLabel = (role: string) => {
+    if (role === 'admin') return '中隊指揮官';
+    if (role === 'pc') return 'PC';
+    if (role === 'ssl') return 'SSL';
+    return '隊員';
+  };
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center gap-2">
@@ -567,29 +726,55 @@ function Members({ user }: { user: User }) {
           <option value="">全部分隊</option>{PLATOONS.map((p) => <option key={p}>{p}</option>)}
         </select>
         <div className="flex-1" />
-        {user.role === 'admin' && (
+        {isCommander && (
           <label className="btn-outline cursor-pointer">
             匯入 Excel
             <input type="file" accept=".xlsx,.xls,.csv" className="sr-only" onChange={(e) => e.target.files?.[0] && onFile(e.target.files[0])} data-testid="input-import-members" />
           </label>
         )}
       </div>
-      <p className="text-xs text-slate-500">Excel 欄位：Rank、CAS No.、Name、Title、Gender（Platoon 可省略，會按職位推斷）。隊員以職位 Title 登入，首次密碼為 CAS No.，登入後須自設 PIN。後台權限（role）及後台密碼請直接在 Google Sheet「Members」設定。</p>
+      <p className="text-xs text-slate-500">Excel 欄位：Rank、CAS No.、Name、Title、Gender（Platoon 可省略，會按職位推斷）。登入 ID 為隊員編號；首次密碼為職位 Title；登入後須自設 6 位秘碼。重設密碼只限中隊指揮官（可一人、多人或全選，包括長官同自己）。</p>
+      {isCommander && (
+        <div className="flex flex-wrap items-center gap-2 rounded-md border border-slate-200 bg-slate-50 px-3 py-2 text-sm">
+          <span className="text-slate-600">已選 {selected.size} 人</span>
+          <button type="button" className="btn-outline !py-1 !text-xs" onClick={toggleAll} data-testid="button-select-all-reset">
+            {allSelected ? '取消全選' : '全選（目前列表）'}
+          </button>
+          {!confirmBatch ? (
+            <button type="button" className="btn-outline !py-1 !text-xs text-red-700" disabled={!selected.size} onClick={() => setConfirmBatch(true)} data-testid="button-batch-reset-pin">
+              批量重設秘碼
+            </button>
+          ) : (
+            <span className="space-x-2">
+              <button type="button" className="font-medium text-red-700 underline" onClick={resetSelected} data-testid="button-confirm-batch-reset-pin">確定重設已選</button>
+              <button type="button" className="text-slate-500 underline" onClick={() => setConfirmBatch(false)}>取消</button>
+            </span>
+          )}
+        </div>
+      )}
       {msg && <div className="rounded-md border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-800">{msg}</div>}
       <ErrorBox msg={err} />
       {!rows ? <Spinner /> : (
         <div className="card overflow-x-auto">
           <table className="w-full border-collapse">
-            <thead><tr>{['分隊', '職級', 'CAS No.', '職位', '姓名', '性別', '權限', 'PIN'].map((h) => <th key={h} className="th">{h}</th>)}</tr></thead>
+            <thead><tr>
+              {isCommander && <th className="th w-8"><span className="sr-only">選取</span></th>}
+              {['分隊', '職級', 'CAS No.', '職位', '姓名', '性別', '權限', '秘碼'].map((h) => <th key={h} className="th">{h}</th>)}
+            </tr></thead>
             <tbody>
               {list.map((m) => (
                 <tr key={m.cas_no}>
+                  {isCommander && (
+                    <td className="td">
+                      <input type="checkbox" checked={selected.has(m.cas_no)} onChange={() => toggleOne(m.cas_no)} data-testid={`checkbox-reset-${m.cas_no}`} aria-label={`選取 ${m.cas_no}`} />
+                    </td>
+                  )}
                   <td className="td">{m.platoon}</td><td className="td">{m.rank}</td><td className="td font-mono">{m.cas_no}</td>
                   <td className="td">{m.title}</td><td className="td font-medium">{m.name}</td><td className="td">{m.gender}</td>
-                  <td className="td text-xs">{m.role === 'admin' ? '管理員' : m.role === 'pc' ? 'PC' : '隊員'}</td>
+                  <td className="td text-xs">{roleLabel(m.role)}</td>
                   <td className="td whitespace-nowrap text-xs">
-                    {m.pin_set ? <span className="text-emerald-700">已設定</span> : <span className="text-slate-500">未設定（用 CAS No. 首次登入）</span>}
-                    {user.role === 'admin' && m.pin_set && (resetCas === m.cas_no
+                    {m.pin_set ? <span className="text-emerald-700">已設定</span> : <span className="text-slate-500">未設定（用 Title 首次登入）</span>}
+                    {isCommander && m.pin_set && (resetCas === m.cas_no
                       ? <span className="ml-2"><button className="font-medium text-red-700 underline" onClick={() => resetPin(m.cas_no)} data-testid={`button-confirm-reset-pin-${m.cas_no}`}>確定重設</button> <button className="text-slate-500 underline" onClick={() => setResetCas('')}>取消</button></span>
                       : <button className="ml-2 text-navy-700 underline" onClick={() => setResetCas(m.cas_no)} data-testid={`button-reset-pin-${m.cas_no}`}>重設</button>)}
                   </td>

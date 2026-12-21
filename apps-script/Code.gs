@@ -15,16 +15,19 @@ var LOCK_SECONDS = 15 * 60;
 
 var SHEETS = {
   Members: ['cas_no', 'name', 'rank', 'title', 'platoon', 'gender', 'pin', 'role', 'admin_password', 'active', 'qualifications'],
-  Operations: ['id', 'title', 'type', 'date', 'muster_time', 'dismiss_time', 'assembly_point', 'location', 'map_url',
-    'dress_code', 'equipment', 'meals', 'rest_area', 'transport', 'parking', 'manpower', 'shifts', 'qualifications',
+  Operations: ['id', 'title', 'type', 'date', 'date_end', 'muster_time', 'dismiss_time', 'assembly_point', 'location', 'map_url',
+    'dress_code', 'equipment', 'meals', 'rest_area', 'transport', 'parking', 'manpower', 'manpower_total', 'recruit_officers', 'shifts', 'qualifications',
     'oic', 'contact', 'deadline', 'approval', 'status', 'remarks', 'created_by', 'created_at',
     'parking_location', 'overnight_allowed', 'overnight_location', 'overnight_from', 'overnight_to',
-    'q_kb1_main', 'q_kb1_reserve', 'q_kb2_main', 'q_kb2_reserve', 'q_kb3_main', 'q_kb3_reserve', 'q_kb4_main', 'q_kb4_reserve', 'reserve_order', 'finalized_at', 'finalized_by',
-    'op_start', 'deputy', 'uniform', 'dress_extras', 'meal_mode', 'transport_mode', 'pickup_point', 'pickup_time', 'vehicles', 'stand_down'],
+    'q_kb0_main', 'q_kb1_main', 'q_kb1_reserve', 'q_kb2_main', 'q_kb2_reserve', 'q_kb3_main', 'q_kb3_reserve', 'q_kb4_main', 'q_kb4_reserve', 'reserve_order', 'finalized_at', 'finalized_by',
+    'op_start', 'deputy', 'third_ic', 'uniform', 'dress_extras', 'meal_mode', 'transport_mode', 'pickup_point', 'pickup_time', 'vehicles', 'stand_down',
+    'home_team', 'kb_is_main', 'allow_early_leave', 'allow_late_arrival', 'allow_self_arrive', 'parking_provided',
+    'vehicle_driver', 'vehicle_phone', 'vehicle_kind', 'vehicle_plate'],
   Registrations: ['id', 'op_id', 'cas_no', 'name', 'rank', 'title', 'platoon', 'shift', 'meal', 'meal_pref', 'parking',
     'vehicle_no', 'transport', 'remarks', 'status', 'attendance', 'check_in', 'check_out', 'admin_remarks',
     'created_at', 'updated_at', 'park_from', 'park_to', 'overnight',
-    'vehicle_type', 'contact_phone', 'park_status', 'overnight_status'],
+    'vehicle_type', 'contact_phone', 'park_status', 'overnight_status',
+    'early_leave', 'late_arrival', 'self_arrive'],
   Log: ['ts', 'cas_no', 'action', 'detail']
 };
 
@@ -110,7 +113,7 @@ function handle_(req) {
     if (a === 'admin.finalizeOperation') return withLock_(function () { return finalize_(findOp_(req.op_id), s.cas_no); });
     if (a === 'admin.deleteOperation') return withLock_(function () { return adminDeleteOperation_(s, req.op_id, req.confirm); });
     if (a === 'admin.deleteRegistration') return withLock_(function () { return adminDeleteRegistration_(s, req.reg_id, req.confirm); });
-    if (a === 'admin.resetPin') return withLock_(function () { return adminResetPin_(s, req.cas_no); });
+    if (a === 'admin.resetPin') return withLock_(function () { return adminResetPin_(s, req); });
     if (a === 'admin.importMembers') return withLock_(function () { return adminImportMembers_(s, req.members || []); });
   }
   throw new Error('未知操作 Unknown action: ' + a);
@@ -201,39 +204,53 @@ function platoonOf_(title) {
   return m && +m[1] >= 1 && +m[1] <= 4 ? 'KB' + m[1] : '';
 }
 
+function canManage_(m) {
+  var r = str_(m.role).toLowerCase();
+  return r === 'admin' || r === 'pc' || r === 'ssl';
+}
+function isCommander_(m) {
+  return str_(m.role).toLowerCase() === 'admin';
+}
+
 function login_(idRaw, secret, adminMode) {
-  var id = titleKey_(idRaw);
+  var raw = str_(idRaw);
   secret = str_(secret);
-  if (!id || !secret) throw new Error('請輸入職位 Title 及密碼');
+  // 隊員編號必須係純數字（避免 Title 如 DC1 被当成 CAS 1）
+  if (!/^\d+(\.0+)?$/.test(raw)) throw new Error('請輸入隊員編號 Please enter CAS No.');
+  var cas = casNo_(raw);
+  if (!cas || !secret) throw new Error('請輸入隊員編號及密碼 Please enter CAS No. and password');
   var cache = CacheService.getScriptCache();
-  var failKey = 'f_' + (adminMode ? 'a' + casNo_(idRaw) : id);
+  var failKey = 'f_' + (adminMode ? 'a' : 'm') + cas;
   var fails = Number(cache.get(failKey) || 0);
   if (fails >= MAX_FAILS) throw new Error('登入失敗次數過多，請 15 分鐘後再試 Too many attempts');
 
-  // 後台以 CAS No. 登入；隊員以職位 Title 登入
-  if (adminMode) id = /^\d+(\.0+)?$/.test(str_(idRaw)) ? casNo_(idRaw) : '';
-  if (!id) throw new Error(adminMode ? '請輸入 CAS No.' : '請輸入職位 Title');
   var found = readTable_('Members').filter(function (x) {
-    return (adminMode ? casNo_(x.cas_no) === id : titleKey_(x.title) === id && casNo_(x.cas_no)) && String(x.active).toUpperCase() !== 'N';
+    return casNo_(x.cas_no) === cas && String(x.active).toUpperCase() !== 'N';
   });
-  if (found.length > 1) throw new Error('此職位有多於一位隊員，請聯絡管理員更新名單 Duplicate title');
   var m = found[0];
   var ok = false, mustSet = false;
   if (m) {
-    if (adminMode) {
-      ok = (m.role === 'admin' || m.role === 'pc') && m.admin_password.length >= 8 && m.admin_password === secret;
+    if (adminMode && !canManage_(m)) {
+      ok = false;
     } else if (pinSet_(m)) {
-      ok = /^\d{4,6}$/.test(secret) && checkPin_(m, secret); // 已自設 PIN：CAS No. 不再接受
+      ok = /^\d{6}$/.test(secret) && checkPin_(m, secret); // 已自設秘碼：只接受 6 位數字
     } else {
-      ok = casNo_(secret) !== '' && casNo_(secret) === casNo_(m.cas_no); // 首次登入
+      // 首次登入／重設後：密碼為 Title（例如 SSL-1、PC-1）
+      ok = titleKey_(secret) !== '' && titleKey_(secret) === titleKey_(m.title);
       mustSet = ok;
     }
   }
-  var cas = m ? casNo_(m.cas_no) : id;
   if (!ok) {
     cache.put(failKey, String(fails + 1), LOCK_SECONDS);
-    log_(cas, adminMode ? 'adminLoginFail' : 'loginFail', id);
-    throw new Error(adminMode ? 'CAS No. 或後台密碼錯誤' : '職位 Title 或密碼錯誤（首次登入用 CAS No.，之後用自設 PIN）');
+    log_(cas, adminMode ? 'adminLoginFail' : 'loginFail', cas);
+    throw new Error(adminMode
+      ? '隊員編號或密碼錯誤，或沒有管理登入權限'
+      : '隊員編號或密碼錯誤（首次登入用職位 Title，之後用 6 位秘碼）');
+  }
+  // 登入成功後清走任何明文後台密碼欄（LG-08）
+  if (str_(m.admin_password)) {
+    m.admin_password = '';
+    update_('Members', m._row, m);
   }
   cache.remove(failKey);
   var token = uuid_();
@@ -246,7 +263,7 @@ function login_(idRaw, secret, adminMode) {
   return { token: token, user: user };
 }
 
-/* ---------- 自設 PIN Personal PIN ---------- */
+/* ---------- 自設秘碼 Personal PIN ---------- */
 function pinSet_(m) { return /^h:/.test(str_(m.pin)); }
 function hashPin_(cas, salt, pin) {
   var raw = Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, salt + ':' + cas + ':' + pin, Utilities.Charset.UTF_8);
@@ -263,32 +280,52 @@ function makePin_(cas, pin) {
 function weakPin_(pin, cas) {
   if (/^(\d)\1+$/.test(pin)) return '不可全部相同數字';
   if ('01234567890'.indexOf(pin) >= 0 || '09876543210'.indexOf(pin) >= 0) return '不可為連續數字';
-  if (cas.indexOf(pin) >= 0) return '不可使用 CAS No. 或其中部分';
+  if (cas.indexOf(pin) >= 0) return '不可使用隊員編號或其中部分';
   return '';
 }
 function setPin_(s, token, req) {
   var pin = str_(req.pin);
-  if (!/^\d{4,6}$/.test(pin)) throw new Error('PIN 須為 4–6 位數字');
+  if (!/^\d{6}$/.test(pin)) throw new Error('秘碼須為剛好 6 位數字 PIN must be exactly 6 digits');
   var weak = weakPin_(pin, s.cas_no);
-  if (weak) throw new Error('PIN 太簡單：' + weak);
+  if (weak) throw new Error('秘碼太簡單：' + weak);
   var m = readTable_('Members').filter(function (x) { return casNo_(x.cas_no) === s.cas_no; })[0];
-  if (!m) throw new Error('名單內沒有此 CAS No.');
-  if (!s.must_set_pin && !checkPin_(m, req.old_pin)) throw new Error('現有 PIN 不正確 Current PIN incorrect');
+  if (!m) throw new Error('名單內沒有此隊員編號');
+  if (!s.must_set_pin && !checkPin_(m, req.old_pin)) throw new Error('現有秘碼不正確 Current PIN incorrect');
   m.pin = makePin_(s.cas_no, pin);
+  m.admin_password = ''; // LG-08：唔存明文
   update_('Members', m._row, m);
   s.must_set_pin = false;
   CacheService.getScriptCache().put('s_' + token, JSON.stringify(s), SESSION_SECONDS);
   log_(s.cas_no, 'setPin', '');
   return true;
 }
-function adminResetPin_(s, cas) {
-  cas = casNo_(cas);
-  var m = readTable_('Members').filter(function (x) { return casNo_(x.cas_no) === cas; })[0];
-  if (!m) throw new Error('名單內沒有此 CAS No.');
-  m.pin = '';
-  update_('Members', m._row, m);
-  log_(s.cas_no, 'resetPin', cas);
-  return true;
+/** 重設秘碼：只限中隊指揮官；可一人或批量（cas_no / cas_nos），包括自己 */
+function adminResetPin_(s, req) {
+  if (!isCommander_(s)) throw new Error('只限中隊指揮官重設密碼 Commander only');
+  var list = [];
+  if (req.cas_nos && req.cas_nos.length) {
+    for (var i = 0; i < req.cas_nos.length; i++) {
+      var c = casNo_(req.cas_nos[i]);
+      if (c) list.push(c);
+    }
+  } else if (req.cas_no) {
+    list = [casNo_(req.cas_no)];
+  }
+  if (!list.length) throw new Error('請選擇要重設的人員');
+  var members = readTable_('Members');
+  var n = 0;
+  var missing = [];
+  list.forEach(function (cas) {
+    var m = members.filter(function (x) { return casNo_(x.cas_no) === cas; })[0];
+    if (!m) { missing.push(cas); return; }
+    m.pin = '';
+    m.admin_password = '';
+    update_('Members', m._row, m);
+    n++;
+    log_(s.cas_no, 'resetPin', cas);
+  });
+  if (!n && missing.length) throw new Error('名單內沒有此隊員編號');
+  return { reset: n, missing: missing };
 }
 
 function session_(token) {
@@ -400,6 +437,7 @@ function register_(s, req) {
   var shifts = op.shifts ? op.shifts.split(/[,，\n]/).map(function (x) { return x.trim(); }).filter(String) : [];
   var shift = str_(req.shift);
   if (shifts.length && shifts.indexOf(shift) < 0) throw new Error('請選擇更次 Please select a shift');
+  if (req.parking && op.parking_provided === 'N') throw new Error('此行動不設泊車申請 Parking not available');
   if (req.parking && !str_(req.vehicle_no)) throw new Error('請填寫車牌號碼 Vehicle No.');
   if (req.parking && !/^[2-9]\d{7}$/.test(str_(req.contact_phone).replace(/\s/g, ''))) throw new Error('泊車申請須填寫 8 位聯絡電話 Contact Phone');
   if (req.overnight && op.overnight_allowed !== 'Y') throw new Error('此行動不設夜間逗留 Overnight stay not available');
@@ -417,7 +455,10 @@ function register_(s, req) {
     overnight: req.overnight ? 'Y' : 'N',
     vehicle_type: req.parking ? (str_(req.vehicle_type) || '私家車') : '',
     contact_phone: req.parking ? str_(req.contact_phone).replace(/\s/g, '') : '',
-    park_status: '', overnight_status: ''
+    park_status: '', overnight_status: '',
+    early_leave: req.early_leave ? 'Y' : 'N',
+    late_arrival: req.late_arrival ? 'Y' : 'N',
+    self_arrive: req.self_arrive ? 'Y' : 'N'
   };
   append_('Registrations', reg);
   log_(s.cas_no, 'register', op.id + ' ' + reg.id + ' ' + reg.status);
@@ -560,6 +601,8 @@ function adminListOperations_() {
 
 function adminSaveOperation_(s, op) {
   if (!str_(op.title) || !str_(op.date)) throw new Error('請填寫行動名稱及日期');
+  if (!str_(op.deadline)) throw new Error('請填寫截止報名時間 Deadline is required');
+  if (!str_(op.date_end)) op.date_end = op.date;
   var rows = readTable_('Operations');
   var cur = op.id ? rows.filter(function (x) { return x.id === op.id; })[0] : null;
   var rec = {};
@@ -567,15 +610,19 @@ function adminSaveOperation_(s, op) {
   OP_FIELDS.filter(function (k) { return k.indexOf('q_') === 0; }).forEach(function (k) {
     var n = Math.floor(Number(rec[k] || 0));
     if (!(n >= 0)) throw new Error('名額必須為 0 或正整數 Quota must be a whole number');
-    rec[k] = n ? String(n) : '';
+    // KB0 預設保留 0；其他名額 0 存空字串
+    if (k === 'q_kb0_main') rec[k] = String(n);
+    else rec[k] = n ? String(n) : '';
   });
   rec.reserve_order = reserveOrder_(rec).join('>');
-  if (hasQuota_(rec)) {
+  if (hasQuota_(rec) || Number(rec.q_kb0_main || 0) > 0) {
     var total = 0;
     QUOTA_PLATOONS.forEach(function (p) { total += quotaOf_(rec, p).main; });
+    var kb0 = Math.floor(Number(rec.q_kb0_main || 0));
+    if (kb0) total += kb0;
     var need = Math.floor(Number(rec.manpower || 0));
-    if (!need) throw new Error('設定分隊名額時，請先填寫所需人數 Manpower is required');
-    if (total !== need) throw new Error('各分隊正選總和（' + total + '）必須等於所需人數（' + need + '）Main quota total must equal manpower');
+    if (!need) throw new Error('設定分隊名額時，請先填寫招募實力 Manpower is required');
+    if (total !== need) throw new Error('各分隊正選總和（' + total + '）必須等於招募實力（' + need + '）Main quota total must equal manpower');
   }
   if (cur) {
     rec.id = cur.id; rec.created_by = cur.created_by; rec.created_at = cur.created_at;
@@ -719,7 +766,7 @@ function adminImportMembers_(s, list) {
       gender: str_(m.gender) || (cur && cur.gender) || '',
       pin: (cur && cur.pin) || '', // 已停用：密碼改為 CAS No.
       role: (cur && cur.role) || 'member',
-      admin_password: (cur && cur.admin_password) || '',
+      admin_password: '', // LG-08：唔再存明文後台密碼
       active: str_(m.active) || (cur && cur.active) || 'Y',
       qualifications: str_(m.qualifications) || (cur && cur.qualifications) || ''
     };

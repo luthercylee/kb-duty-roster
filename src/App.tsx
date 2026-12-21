@@ -17,6 +17,7 @@ function Login({ onLogin }: { onLogin: (token: string, user: User) => void }) {
   const [secret, setSecret] = useState('');
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
+  const switchMode = (m: 'member' | 'admin') => { setMode(m); setCas(''); setSecret(''); setErr(''); };
   const submit = async (e: React.FormEvent) => {
     e.preventDefault(); setErr(''); setBusy(true);
     try {
@@ -30,34 +31,65 @@ function Login({ onLogin }: { onLogin: (token: string, user: User) => void }) {
   return (
     <div className="mx-auto mt-6 max-w-sm sm:mt-14">
       <div className="card overflow-hidden">
-        <div className="grid grid-cols-2 border-b border-slate-200 text-sm font-medium">
-          {(['member', 'admin'] as const).map((m) => (
-            <button key={m} type="button" onClick={() => { setMode(m); setCas(''); setSecret(''); setErr(''); }}
-              className={`py-3 ${mode === m ? 'bg-white text-navy-800 shadow-[inset_0_-2px_0_#c95c10]' : 'bg-slate-50 text-slate-500'}`} data-testid={`tab-login-${m}`}>
-              {m === 'member' ? '隊員報更 Member' : '後台 Admin'}
-            </button>
-          ))}
+        <div className="border-b border-slate-200 bg-slate-50 px-5 py-3">
+          <h1 className="text-base font-semibold text-navy-800" data-testid="login-page-title">
+            {mode === 'member' ? '報名登入' : '管理登入'}
+          </h1>
+          <p className="mt-0.5 text-xs text-slate-500">
+            {mode === 'member'
+              ? '隊員身分報更（長官亦可用此頁自行報名）'
+              : 'PC、SSL、DC、OC 管理功能'}
+          </p>
         </div>
         <form onSubmit={submit} className="space-y-4 p-5">
-          <label className="block"><span className="label">{mode === 'member' ? '職位 Title（登入 ID）' : 'CAS No. 隊員編號'}</span>
-            {mode === 'member'
-              ? <input className="input text-base uppercase" autoCapitalize="characters" autoComplete="username" value={cas} onChange={(e) => setCas(e.target.value.toUpperCase().replace(/\s/g, ''))} placeholder="例：PC-1、SL-11、M01-21" data-testid="input-cas-no" />
-              : <input className="input text-base" inputMode="numeric" autoComplete="username" value={cas} onChange={(e) => setCas(e.target.value.replace(/\D/g, ''))} placeholder="例：58205" data-testid="input-cas-no" />}
+          <label className="block">
+            <span className="label">隊員編號 CAS No.</span>
+            <input
+              className="input text-base"
+              inputMode="numeric"
+              autoComplete="username"
+              value={cas}
+              onChange={(e) => setCas(e.target.value.replace(/\D/g, ''))}
+              placeholder="例：58205"
+              data-testid="input-cas-no"
+            />
           </label>
-          <label className="block"><span className="label">{mode === 'member' ? '密碼 Password（首次登入用 CAS No.，之後用自設 PIN）' : '後台密碼 Admin Password'}</span>
-            {mode === 'member' ? (
-              <input className="input text-base" type="password" inputMode="numeric" maxLength={8} autoComplete="current-password" value={secret} onChange={(e) => setSecret(e.target.value.replace(/\D/g, ''))} placeholder="CAS No. 或 PIN" data-testid="input-pin" />
-            ) : (
-              <input className="input text-base" type="password" autoComplete="current-password" value={secret} onChange={(e) => setSecret(e.target.value)} data-testid="input-admin-password" />
-            )}
+          <label className="block">
+            <span className="label">密碼 Password（首次用職位 Title，之後用 6 位秘碼）</span>
+            <input
+              className="input text-base"
+              type="password"
+              autoComplete="current-password"
+              value={secret}
+              onChange={(e) => setSecret(e.target.value)}
+              placeholder="例：PC-1 或 6 位秘碼"
+              data-testid={mode === 'member' ? 'input-pin' : 'input-admin-password'}
+            />
           </label>
           <ErrorBox msg={err} />
-          <button className="btn-primary w-full py-2.5" disabled={busy || !cas || !secret} data-testid="button-login">{busy ? '登入中…' : '登入 Login'}</button>
+          <button className="btn-primary w-full py-2.5" disabled={busy || !cas || !secret} data-testid="button-login">
+            {busy ? '登入中…' : '登入 Login'}
+          </button>
+          <p className="text-center text-sm text-slate-600">
+            {mode === 'member' ? (
+              <>需要管理功能？{' '}
+                <button type="button" className="font-medium text-navy-700 underline" onClick={() => switchMode('admin')} data-testid="link-to-admin-login">
+                  前往管理登入
+                </button>
+              </>
+            ) : (
+              <>要報名／報更？{' '}
+                <button type="button" className="font-medium text-navy-700 underline" onClick={() => switchMode('member')} data-testid="link-to-member-login">
+                  前往報名登入
+                </button>
+              </>
+            )}
+          </p>
           {DEMO && (
             <div className="rounded-md bg-ember-50 p-3 text-xs leading-relaxed text-ember-700">
               <b>示範模式 Demo</b>（虛構資料）<br />
-              隊員：Title <code>DSL1-11</code>，首次密碼 <code>90102</code>（登入後自設 PIN）<br />
-              後台：CAS No. <code>90000</code>，密碼 <code>demo-admin</code>
+              報名：編號 <code>90102</code>，首次密碼 <code>DSL1-11</code>（登入後設 6 位秘碼）<br />
+              管理：編號 <code>90000</code>，首次密碼 <code>DC1</code>
             </div>
           )}
         </form>
@@ -86,7 +118,7 @@ export default function App() {
           <div className="grid h-9 w-9 shrink-0 place-items-center rounded-md bg-ember-600 text-sm font-bold" aria-hidden>KB</div>
           <div className="min-w-0 flex-1">
             <p className="truncate text-sm font-semibold sm:text-base">九龍B中隊 行動報更系統</p>
-            <p className="truncate text-[11px] text-navy-200">CAS Kowloon Region B Company · Operational Duty Roster{sess?.user.admin ? ' · 後台 Admin' : ''}</p>
+            <p className="truncate text-[11px] text-navy-200">CAS Kowloon Region B Company · Operational Duty Roster{sess?.user.admin ? ' · 管理' : ''}</p>
           </div>
           {sess && <button className="btn px-2.5 py-1.5 text-navy-100 hover:bg-navy-700" onClick={logout} data-testid="button-logout">登出</button>}
         </div>
@@ -95,8 +127,8 @@ export default function App() {
       <main className="mx-auto max-w-6xl px-4 py-5">
         {!sess ? <Login onLogin={login} /> : sess.user.must_set_pin ? (
           <div className="mx-auto mt-6 max-w-sm sm:mt-14"><div className="card p-5">
-            <h2 className="text-base font-semibold text-navy-800">首次登入：設定個人 PIN</h2>
-            <p className="mt-1 text-sm text-slate-600">{sess.user.rank} {sess.user.name}（{sess.user.title}）你好。為保障個人資料，請設定 4–6 位數字 PIN。設定後，下次登入要用 PIN，CAS No. 不能再作密碼。</p>
+            <h2 className="text-base font-semibold text-navy-800">首次登入：設定 6 位秘碼</h2>
+            <p className="mt-1 text-sm text-slate-600">{sess.user.rank} {sess.user.name}（{sess.user.title}）你好。請設定剛好 6 位數字秘碼。設定後，下次登入要用秘碼，職位 Title 不能再作密碼。</p>
             <div className="mt-4"><PinForm first onDone={() => login(sess.token, { ...sess.user, must_set_pin: false })} /></div>
           </div></div>
         ) : sess.user.admin ? <AdminHome user={sess.user} /> : <MemberHome user={sess.user} />}

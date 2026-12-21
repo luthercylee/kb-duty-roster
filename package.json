@@ -8,7 +8,7 @@
     "build": "tsc -b && vite build",
     "lint": "oxlint",
     "preview": "vite preview",
-    "test": "node tests/backend.test.mjs"
+    "test": "node tests/backend.test.mjs && node --experimental-strip-types tests/quota.test.mjs"
   },
   "dependencies": {
     "autoprefixer": "^10.7.1",
