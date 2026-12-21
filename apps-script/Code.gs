@@ -110,7 +110,7 @@ function handle_(req) {
     if (a === 'admin.finalizeOperation') return withLock_(function () { return finalize_(findOp_(req.op_id), s.cas_no); });
     if (a === 'admin.deleteOperation') return withLock_(function () { return adminDeleteOperation_(s, req.op_id, req.confirm); });
     if (a === 'admin.deleteRegistration') return withLock_(function () { return adminDeleteRegistration_(s, req.reg_id, req.confirm); });
-    if (a === 'admin.resetPin') return withLock_(function () { return adminResetPin_(s, req.cas_no); });
+    if (a === 'admin.resetPin') return withLock_(function () { return adminResetPin_(s, req); });
     if (a === 'admin.importMembers') return withLock_(function () { return adminImportMembers_(s, req.members || []); });
   }
   throw new Error('未知操作 Unknown action: ' + a);
@@ -201,39 +201,53 @@ function platoonOf_(title) {
   return m && +m[1] >= 1 && +m[1] <= 4 ? 'KB' + m[1] : '';
 }
 
+function canManage_(m) {
+  var r = str_(m.role).toLowerCase();
+  return r === 'admin' || r === 'pc' || r === 'ssl';
+}
+function isCommander_(m) {
+  return str_(m.role).toLowerCase() === 'admin';
+}
+
 function login_(idRaw, secret, adminMode) {
-  var id = titleKey_(idRaw);
+  var raw = str_(idRaw);
   secret = str_(secret);
-  if (!id || !secret) throw new Error('請輸入職位 Title 及密碼');
+  // 隊員編號必須係純數字（避免 Title 如 DC1 被当成 CAS 1）
+  if (!/^\d+(\.0+)?$/.test(raw)) throw new Error('請輸入隊員編號 Please enter CAS No.');
+  var cas = casNo_(raw);
+  if (!cas || !secret) throw new Error('請輸入隊員編號及密碼 Please enter CAS No. and password');
   var cache = CacheService.getScriptCache();
-  var failKey = 'f_' + (adminMode ? 'a' + casNo_(idRaw) : id);
+  var failKey = 'f_' + (adminMode ? 'a' : 'm') + cas;
   var fails = Number(cache.get(failKey) || 0);
   if (fails >= MAX_FAILS) throw new Error('登入失敗次數過多，請 15 分鐘後再試 Too many attempts');
 
-  // 後台以 CAS No. 登入；隊員以職位 Title 登入
-  if (adminMode) id = /^\d+(\.0+)?$/.test(str_(idRaw)) ? casNo_(idRaw) : '';
-  if (!id) throw new Error(adminMode ? '請輸入 CAS No.' : '請輸入職位 Title');
   var found = readTable_('Members').filter(function (x) {
-    return (adminMode ? casNo_(x.cas_no) === id : titleKey_(x.title) === id && casNo_(x.cas_no)) && String(x.active).toUpperCase() !== 'N';
+    return casNo_(x.cas_no) === cas && String(x.active).toUpperCase() !== 'N';
   });
-  if (found.length > 1) throw new Error('此職位有多於一位隊員，請聯絡管理員更新名單 Duplicate title');
   var m = found[0];
   var ok = false, mustSet = false;
   if (m) {
-    if (adminMode) {
-      ok = (m.role === 'admin' || m.role === 'pc') && m.admin_password.length >= 8 && m.admin_password === secret;
+    if (adminMode && !canManage_(m)) {
+      ok = false;
     } else if (pinSet_(m)) {
-      ok = /^\d{4,6}$/.test(secret) && checkPin_(m, secret); // 已自設 PIN：CAS No. 不再接受
+      ok = /^\d{6}$/.test(secret) && checkPin_(m, secret); // 已自設秘碼：只接受 6 位數字
     } else {
-      ok = casNo_(secret) !== '' && casNo_(secret) === casNo_(m.cas_no); // 首次登入
+      // 首次登入／重設後：密碼為 Title（例如 SSL-1、PC-1）
+      ok = titleKey_(secret) !== '' && titleKey_(secret) === titleKey_(m.title);
       mustSet = ok;
     }
   }
-  var cas = m ? casNo_(m.cas_no) : id;
   if (!ok) {
     cache.put(failKey, String(fails + 1), LOCK_SECONDS);
-    log_(cas, adminMode ? 'adminLoginFail' : 'loginFail', id);
-    throw new Error(adminMode ? 'CAS No. 或後台密碼錯誤' : '職位 Title 或密碼錯誤（首次登入用 CAS No.，之後用自設 PIN）');
+    log_(cas, adminMode ? 'adminLoginFail' : 'loginFail', cas);
+    throw new Error(adminMode
+      ? '隊員編號或密碼錯誤，或沒有管理登入權限'
+      : '隊員編號或密碼錯誤（首次登入用職位 Title，之後用 6 位秘碼）');
+  }
+  // 登入成功後清走任何明文後台密碼欄（LG-08）
+  if (str_(m.admin_password)) {
+    m.admin_password = '';
+    update_('Members', m._row, m);
   }
   cache.remove(failKey);
   var token = uuid_();
@@ -246,7 +260,7 @@ function login_(idRaw, secret, adminMode) {
   return { token: token, user: user };
 }
 
-/* ---------- 自設 PIN Personal PIN ---------- */
+/* ---------- 自設秘碼 Personal PIN ---------- */
 function pinSet_(m) { return /^h:/.test(str_(m.pin)); }
 function hashPin_(cas, salt, pin) {
   var raw = Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, salt + ':' + cas + ':' + pin, Utilities.Charset.UTF_8);
@@ -263,32 +277,52 @@ function makePin_(cas, pin) {
 function weakPin_(pin, cas) {
   if (/^(\d)\1+$/.test(pin)) return '不可全部相同數字';
   if ('01234567890'.indexOf(pin) >= 0 || '09876543210'.indexOf(pin) >= 0) return '不可為連續數字';
-  if (cas.indexOf(pin) >= 0) return '不可使用 CAS No. 或其中部分';
+  if (cas.indexOf(pin) >= 0) return '不可使用隊員編號或其中部分';
   return '';
 }
 function setPin_(s, token, req) {
   var pin = str_(req.pin);
-  if (!/^\d{4,6}$/.test(pin)) throw new Error('PIN 須為 4–6 位數字');
+  if (!/^\d{6}$/.test(pin)) throw new Error('秘碼須為剛好 6 位數字 PIN must be exactly 6 digits');
   var weak = weakPin_(pin, s.cas_no);
-  if (weak) throw new Error('PIN 太簡單：' + weak);
+  if (weak) throw new Error('秘碼太簡單：' + weak);
   var m = readTable_('Members').filter(function (x) { return casNo_(x.cas_no) === s.cas_no; })[0];
-  if (!m) throw new Error('名單內沒有此 CAS No.');
-  if (!s.must_set_pin && !checkPin_(m, req.old_pin)) throw new Error('現有 PIN 不正確 Current PIN incorrect');
+  if (!m) throw new Error('名單內沒有此隊員編號');
+  if (!s.must_set_pin && !checkPin_(m, req.old_pin)) throw new Error('現有秘碼不正確 Current PIN incorrect');
   m.pin = makePin_(s.cas_no, pin);
+  m.admin_password = ''; // LG-08：唔存明文
   update_('Members', m._row, m);
   s.must_set_pin = false;
   CacheService.getScriptCache().put('s_' + token, JSON.stringify(s), SESSION_SECONDS);
   log_(s.cas_no, 'setPin', '');
   return true;
 }
-function adminResetPin_(s, cas) {
-  cas = casNo_(cas);
-  var m = readTable_('Members').filter(function (x) { return casNo_(x.cas_no) === cas; })[0];
-  if (!m) throw new Error('名單內沒有此 CAS No.');
-  m.pin = '';
-  update_('Members', m._row, m);
-  log_(s.cas_no, 'resetPin', cas);
-  return true;
+/** 重設秘碼：只限中隊指揮官；可一人或批量（cas_no / cas_nos），包括自己 */
+function adminResetPin_(s, req) {
+  if (!isCommander_(s)) throw new Error('只限中隊指揮官重設密碼 Commander only');
+  var list = [];
+  if (req.cas_nos && req.cas_nos.length) {
+    for (var i = 0; i < req.cas_nos.length; i++) {
+      var c = casNo_(req.cas_nos[i]);
+      if (c) list.push(c);
+    }
+  } else if (req.cas_no) {
+    list = [casNo_(req.cas_no)];
+  }
+  if (!list.length) throw new Error('請選擇要重設的人員');
+  var members = readTable_('Members');
+  var n = 0;
+  var missing = [];
+  list.forEach(function (cas) {
+    var m = members.filter(function (x) { return casNo_(x.cas_no) === cas; })[0];
+    if (!m) { missing.push(cas); return; }
+    m.pin = '';
+    m.admin_password = '';
+    update_('Members', m._row, m);
+    n++;
+    log_(s.cas_no, 'resetPin', cas);
+  });
+  if (!n && missing.length) throw new Error('名單內沒有此隊員編號');
+  return { reset: n, missing: missing };
 }
 
 function session_(token) {
@@ -719,7 +753,7 @@ function adminImportMembers_(s, list) {
       gender: str_(m.gender) || (cur && cur.gender) || '',
       pin: (cur && cur.pin) || '', // 已停用：密碼改為 CAS No.
       role: (cur && cur.role) || 'member',
-      admin_password: (cur && cur.admin_password) || '',
+      admin_password: '', // LG-08：唔再存明文後台密碼
       active: str_(m.active) || (cur && cur.active) || 'Y',
       qualifications: str_(m.qualifications) || (cur && cur.qualifications) || ''
     };

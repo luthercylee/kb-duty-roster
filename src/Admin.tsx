@@ -531,10 +531,29 @@ function Members({ user }: { user: User }) {
   const [q, setQ] = useState('');
   const [pf, setPf] = useState('');
   const [resetCas, setResetCas] = useState('');
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [confirmBatch, setConfirmBatch] = useState(false);
+  const isCommander = user.role === 'admin';
   const resetPin = async (cas: string) => {
     setErr(''); setMsg('');
-    try { await call('admin.resetPin', { cas_no: cas }); setMsg(`已重設 ${cas} 的 PIN，該隊員下次可用 CAS No. 登入並重新設定。`); setResetCas(''); load(); }
-    catch (e) { setErr((e as Error).message); }
+    try {
+      await call('admin.resetPin', { cas_no: cas });
+      setMsg(`已重設 ${cas} 的秘碼，該人員下次可用隊員編號 + 職位 Title 登入並重新設定 6 位秘碼。`);
+      setResetCas('');
+      load();
+    } catch (e) { setErr((e as Error).message); }
+  };
+  const resetSelected = async () => {
+    setErr(''); setMsg('');
+    const cas_nos = [...selected];
+    if (!cas_nos.length) return;
+    try {
+      const r = await call<{ reset: number; missing?: string[] }>('admin.resetPin', { cas_nos });
+      setMsg(`已重設 ${r.reset} 人的秘碼（下次用隊員編號 + Title 登入）。${r.missing?.length ? `找不到：${r.missing.join(', ')}` : ''}`);
+      setSelected(new Set());
+      setConfirmBatch(false);
+      load();
+    } catch (e) { setErr((e as Error).message); }
   };
   const load = useCallback(() => { call<Member[]>('admin.listMembers').then(setRows).catch((e) => setErr(e.message)); }, []);
   useEffect(load, [load]);
@@ -551,7 +570,7 @@ function Members({ user }: { user: User }) {
         platoon: pick(r, ['platoon', 'Platoon', '分隊']),
         gender: pick(r, ['gender', 'Gender', '性別']),
         qualifications: pick(r, ['qualifications', '資格']),
-      })).filter((m) => m.cas_no && m.name); // 懸空職位（無 CAS No.）略過
+      })).filter((m) => m.cas_no && m.name);
       if (!members.length) throw new Error('檔案內找不到 CAS No. 及姓名欄位');
       const r = await call<{ added: number; updated: number; cleared?: number }>('admin.importMembers', { members });
       setMsg(`已匯入：新增 ${r.added} 人，更新 ${r.updated} 人${r.cleared ? `，${r.cleared} 位舊職位持有人已清空職位` : ''}`);
@@ -559,6 +578,25 @@ function Members({ user }: { user: User }) {
     } catch (e) { setErr((e as Error).message); }
   };
   const list = (rows || []).filter((m) => (!pf || m.platoon === pf) && (!q || (m.name + m.cas_no + m.title).includes(q)));
+  const allCas = list.map((m) => m.cas_no);
+  const allSelected = allCas.length > 0 && allCas.every((c) => selected.has(c));
+  const toggleAll = () => {
+    if (allSelected) setSelected(new Set());
+    else setSelected(new Set(allCas));
+  };
+  const toggleOne = (cas: string) => {
+    setSelected((prev) => {
+      const n = new Set(prev);
+      if (n.has(cas)) n.delete(cas); else n.add(cas);
+      return n;
+    });
+  };
+  const roleLabel = (role: string) => {
+    if (role === 'admin') return '中隊指揮官';
+    if (role === 'pc') return 'PC';
+    if (role === 'ssl') return 'SSL';
+    return '隊員';
+  };
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center gap-2">
@@ -567,29 +605,55 @@ function Members({ user }: { user: User }) {
           <option value="">全部分隊</option>{PLATOONS.map((p) => <option key={p}>{p}</option>)}
         </select>
         <div className="flex-1" />
-        {user.role === 'admin' && (
+        {isCommander && (
           <label className="btn-outline cursor-pointer">
             匯入 Excel
             <input type="file" accept=".xlsx,.xls,.csv" className="sr-only" onChange={(e) => e.target.files?.[0] && onFile(e.target.files[0])} data-testid="input-import-members" />
           </label>
         )}
       </div>
-      <p className="text-xs text-slate-500">Excel 欄位：Rank、CAS No.、Name、Title、Gender（Platoon 可省略，會按職位推斷）。隊員以職位 Title 登入，首次密碼為 CAS No.，登入後須自設 PIN。後台權限（role）及後台密碼請直接在 Google Sheet「Members」設定。</p>
+      <p className="text-xs text-slate-500">Excel 欄位：Rank、CAS No.、Name、Title、Gender（Platoon 可省略，會按職位推斷）。登入 ID 為隊員編號；首次密碼為職位 Title；登入後須自設 6 位秘碼。重設密碼只限中隊指揮官（可一人、多人或全選，包括長官同自己）。</p>
+      {isCommander && (
+        <div className="flex flex-wrap items-center gap-2 rounded-md border border-slate-200 bg-slate-50 px-3 py-2 text-sm">
+          <span className="text-slate-600">已選 {selected.size} 人</span>
+          <button type="button" className="btn-outline !py-1 !text-xs" onClick={toggleAll} data-testid="button-select-all-reset">
+            {allSelected ? '取消全選' : '全選（目前列表）'}
+          </button>
+          {!confirmBatch ? (
+            <button type="button" className="btn-outline !py-1 !text-xs text-red-700" disabled={!selected.size} onClick={() => setConfirmBatch(true)} data-testid="button-batch-reset-pin">
+              批量重設秘碼
+            </button>
+          ) : (
+            <span className="space-x-2">
+              <button type="button" className="font-medium text-red-700 underline" onClick={resetSelected} data-testid="button-confirm-batch-reset-pin">確定重設已選</button>
+              <button type="button" className="text-slate-500 underline" onClick={() => setConfirmBatch(false)}>取消</button>
+            </span>
+          )}
+        </div>
+      )}
       {msg && <div className="rounded-md border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-800">{msg}</div>}
       <ErrorBox msg={err} />
       {!rows ? <Spinner /> : (
         <div className="card overflow-x-auto">
           <table className="w-full border-collapse">
-            <thead><tr>{['分隊', '職級', 'CAS No.', '職位', '姓名', '性別', '權限', 'PIN'].map((h) => <th key={h} className="th">{h}</th>)}</tr></thead>
+            <thead><tr>
+              {isCommander && <th className="th w-8"><span className="sr-only">選取</span></th>}
+              {['分隊', '職級', 'CAS No.', '職位', '姓名', '性別', '權限', '秘碼'].map((h) => <th key={h} className="th">{h}</th>)}
+            </tr></thead>
             <tbody>
               {list.map((m) => (
                 <tr key={m.cas_no}>
+                  {isCommander && (
+                    <td className="td">
+                      <input type="checkbox" checked={selected.has(m.cas_no)} onChange={() => toggleOne(m.cas_no)} data-testid={`checkbox-reset-${m.cas_no}`} aria-label={`選取 ${m.cas_no}`} />
+                    </td>
+                  )}
                   <td className="td">{m.platoon}</td><td className="td">{m.rank}</td><td className="td font-mono">{m.cas_no}</td>
                   <td className="td">{m.title}</td><td className="td font-medium">{m.name}</td><td className="td">{m.gender}</td>
-                  <td className="td text-xs">{m.role === 'admin' ? '管理員' : m.role === 'pc' ? 'PC' : '隊員'}</td>
+                  <td className="td text-xs">{roleLabel(m.role)}</td>
                   <td className="td whitespace-nowrap text-xs">
-                    {m.pin_set ? <span className="text-emerald-700">已設定</span> : <span className="text-slate-500">未設定（用 CAS No. 首次登入）</span>}
-                    {user.role === 'admin' && m.pin_set && (resetCas === m.cas_no
+                    {m.pin_set ? <span className="text-emerald-700">已設定</span> : <span className="text-slate-500">未設定（用 Title 首次登入）</span>}
+                    {isCommander && m.pin_set && (resetCas === m.cas_no
                       ? <span className="ml-2"><button className="font-medium text-red-700 underline" onClick={() => resetPin(m.cas_no)} data-testid={`button-confirm-reset-pin-${m.cas_no}`}>確定重設</button> <button className="text-slate-500 underline" onClick={() => setResetCas('')}>取消</button></span>
                       : <button className="ml-2 text-navy-700 underline" onClick={() => setResetCas(m.cas_no)} data-testid={`button-reset-pin-${m.cas_no}`}>重設</button>)}
                   </td>
