@@ -103,7 +103,7 @@ const t4b=(()=>{ // batch reset 咗 4，要用 Title 再設
 })();
 first('2','T2');
 const rep=ok(g.call({action:'admin.reportData',token:Afinal}),'rep'); console.log(rep.operations.length,rep.registrations.length,rep.members.length);
-const op2=ok(g.call({action:'admin.saveOperation',token:Afinal,op:{title:'O',date:'2099-02-01',muster_time:'18:00',dismiss_time:'08:00',overnight_allowed:'Y'}}),'save2');
+const op2=ok(g.call({action:'admin.saveOperation',token:Afinal,op:{title:'O',date:'2099-02-01',muster_time:'18:00',dismiss_time:'08:00',overnight_allowed:'Y',deadline:'2099-02-01T12:00'}}),'save2');
 const rp=ok(g.call({action:'register',token:t3tok,op_id:op2.id,parking:true,vehicle_no:'xy1',contact_phone:'61234567',overnight:true}),'reg park');
 if(rp.park_from!=='18:00'||rp.park_to!=='08:00'||rp.overnight!=='Y') throw new Error('park defaults '+JSON.stringify(rp));
 bad(g.call({action:'register',token:t4b,op_id:op.id,shift:'A',parking:true}),'parking no vehicle');
@@ -120,12 +120,12 @@ if(store.Registrations.length!==nRegs-d.registrations||store.Operations.some(r=>
 if(!store.Log.some(r=>r[2]==='deleteOperation')) throw new Error('no log');
 console.log('deleted',d);
 // ---- 分隊名額 Platoon quota ----
-bad(g.call({action:'admin.saveOperation',token:Afinal,op:{title:'Q0',date:'2099-03-01',manpower:'5',q_kb1_main:'2',q_kb2_main:'2'}}),'sum mismatch');
-bad(g.call({action:'admin.saveOperation',token:Afinal,op:{title:'Q0',date:'2099-03-01',q_kb1_main:'2'}}),'no manpower');
+bad(g.call({action:'admin.saveOperation',token:Afinal,op:{title:'Q0',date:'2099-03-01',manpower:'5',q_kb1_main:'2',q_kb2_main:'2',deadline:'2099-03-01T08:00'}}),'sum mismatch');
+bad(g.call({action:'admin.saveOperation',token:Afinal,op:{title:'Q0',date:'2099-03-01',q_kb1_main:'2',deadline:'2099-03-01T08:00'}}),'no manpower');
 store.Members.push(['11','KB1甲','I','T11','KB1','M','','member','','Y',''],['12','KB1乙','I','T12','KB1','M','','member','','Y',''],['13','KB1丙','I','T13','KB1','F','','member','','Y',''],['21','KB2甲','I','T21','KB2','M','','member','','Y',''],['31','KB3甲','I','T31','KB3','M','','member','','Y','']);
 const tk=(c)=>first(String(c),'T'+c);
 const k11=tk('11'),k12=tk('12'),k13=tk('13'),k21=tk('21'),k31=tk('31');
-const qop=ok(g.call({action:'admin.saveOperation',token:Afinal,op:{title:'Q',date:'2099-03-01',muster_time:'09:00',manpower:'3',q_kb1_main:'1',q_kb1_reserve:'1',q_kb2_main:'2',q_kb2_reserve:'0'}}),'save quota');
+const qop=ok(g.call({action:'admin.saveOperation',token:Afinal,op:{title:'Q',date:'2099-03-01',muster_time:'09:00',manpower:'3',q_kb1_main:'1',q_kb1_reserve:'1',q_kb2_main:'2',q_kb2_reserve:'0',deadline:'2099-03-01T08:00'}}),'save quota');
 if(qop.manpower!=='3') throw new Error('manpower sum '+qop.manpower);
 const a1=ok(g.call({action:'register',token:k11,op_id:qop.id}),'q1'); const a2=ok(g.call({action:'register',token:k12,op_id:qop.id}),'q2');
 if(a1.status!=='confirmed'||a2.status!=='waitlist') throw new Error('quota status '+a1.status+a2.status);
@@ -143,7 +143,7 @@ console.log('by_platoon',JSON.stringify(ops.counts.by_platoon));
 // ---- 正式輸出 Finalize：跨分隊後備補位 ----
 store.Members.push(['22','KB2乙','I','T22','KB2','M','','member','','Y',''],['32','KB3乙','I','T32','KB3','M','','member','','Y',''],['41','KB4甲','I','T41','KB4','M','','member','','Y',''],['42','KB4乙','I','T42','KB4','M','','member','','Y','']);
 const k32=tk('32'),k41=tk('41'),k42=tk('42'); tk('22');
-const fop=ok(g.call({action:'admin.saveOperation',token:Afinal,op:{title:'F',date:'2099-04-01',muster_time:'09:00',manpower:'5',q_kb1_main:'3',q_kb1_reserve:'0',q_kb3_main:'1',q_kb3_reserve:'1',q_kb4_main:'1',q_kb4_reserve:'1',reserve_order:'KB4>KB3'}}),'fop');
+const fop=ok(g.call({action:'admin.saveOperation',token:Afinal,op:{title:'F',date:'2099-04-01',muster_time:'09:00',manpower:'5',q_kb1_main:'3',q_kb1_reserve:'0',q_kb3_main:'1',q_kb3_reserve:'1',q_kb4_main:'1',q_kb4_reserve:'1',reserve_order:'KB4>KB3',deadline:'2099-04-01T08:00'}}),'fop');
 if(fop.reserve_order!=='KB4>KB3>KB1>KB2') throw new Error('order '+fop.reserve_order);
 ok(g.call({action:'register',token:k11,op_id:fop.id}),'f kb1');
 ok(g.call({action:'register',token:k31,op_id:fop.id}),'f31'); const r32=ok(g.call({action:'register',token:k32,op_id:fop.id}),'f32');
@@ -153,7 +153,7 @@ const fin=ok(g.call({action:'admin.finalizeOperation',token:Afinal,op_id:fop.id}
 console.log('finalize',JSON.stringify(fin));
 if(fin.filled.length!==2||fin.filled[0].from!=='KB4'||fin.filled[1].from!=='KB3'||fin.filled[0].to!=='KB1') throw new Error('fill order');
 bad(g.call({action:'register',token:k21,op_id:fop.id}),'after finalize');
-const aop=ok(g.call({action:'admin.saveOperation',token:Afinal,op:{title:'Auto',date:'2099-05-01',muster_time:'09:00',manpower:'1',q_kb1_main:'1'}}),'aop');
+const aop=ok(g.call({action:'admin.saveOperation',token:Afinal,op:{title:'Auto',date:'2099-05-01',muster_time:'09:00',manpower:'1',q_kb1_main:'1',deadline:'2099-05-01T08:00'}}),'aop');
 const row=store.Operations.find(r=>r[0]===aop.id); row[SHEET_IDX('deadline')]='2000-01-01T00:00';
 ok(g.call({action:'me',token:Afinal}),'me');
 ok(g.call({action:'myRegistrations',token:k11}),'trigger lazy');
@@ -163,3 +163,19 @@ if(aop2.status!=='closed'||!aop2.finalized_at||aop2.finalized_by!=='system') thr
 for(let i=0;i<5;i++) g.call({action:'login',login_id:'42',password:'99'});
 bad(g.call({action:'login',login_id:'42',password:PIN}),'locked');
 console.log('ALL OK');
+
+// ---- phase2 OF：截止必填、名額含 KB0、泊車開關 ----
+{
+  bad(g.call({action:'admin.saveOperation',token:Afinal,op:{title:'NoDeadline',date:'2099-02-01'}}),'deadline required');
+  const sug={title:'P2',date:'2099-02-01',date_end:'2099-02-02',muster_time:'09:00',deadline:'2099-02-01T08:00',manpower:'20',home_team:'KB1',kb_is_main:'Y',
+    q_kb0_main:'0',q_kb1_main:'10',q_kb1_reserve:'0',q_kb2_main:'4',q_kb2_reserve:'2',q_kb3_main:'3',q_kb3_reserve:'2',q_kb4_main:'3',q_kb4_reserve:'2',
+    parking_provided:'N',overnight_allowed:'N',uniform:'便服 Civilian Clothes'};
+  const op2=ok(g.call({action:'admin.saveOperation',token:Afinal,op:sug}),'save phase2');
+  if(op2.date_end!=='2099-02-02') throw new Error('date_end');
+  if(op2.parking_provided!=='N') throw new Error('parking_provided');
+  // KB0 非 0 計入總和
+  bad(g.call({action:'admin.saveOperation',token:Afinal,op:{...sug,title:'KB0bad',q_kb0_main:'1'}}),'kb0 breaks total');
+  ok(g.call({action:'admin.saveOperation',token:Afinal,op:{...sug,title:'KB0ok',manpower:'21',q_kb0_main:'1'}}),'kb0 in total');
+}
+
+console.log('backend tests OK including phase2');
