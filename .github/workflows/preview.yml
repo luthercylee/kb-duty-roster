@@ -1,0 +1,59 @@
+name: Deploy preview (keep live site)
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+concurrency:
+  group: pages
+  cancel-in-progress: false
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          path: main
+      - uses: actions/checkout@v4
+        with:
+          ref: phase2-form
+          path: phase2
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Build current live version from main
+        working-directory: main
+        run: |
+          npm ci
+          npm run build
+        env:
+          VITE_API_URL: ${{ vars.VITE_API_URL }}
+      - name: Build phase 2 preview
+        working-directory: phase2
+        run: |
+          npm ci
+          npm test
+          npm run build
+      - name: Put preview under /preview
+        run: |
+          mkdir -p site/preview
+          cp -r main/dist/. site/
+          cp -r phase2/dist/. site/preview/
+          if [ -d phase2/public/templates ]; then mkdir -p site/preview/templates && cp -r phase2/public/templates/. site/preview/templates/; fi
+          if [ -d main/public/templates ]; then mkdir -p site/templates && cp -r main/public/templates/. site/templates/; fi
+          find site -maxdepth 3 -type f | sort
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
