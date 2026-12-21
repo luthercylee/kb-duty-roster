@@ -1,5 +1,7 @@
 name: Deploy preview (keep live site)
 on:
+  push:
+    branches: [preview-phase2]
   workflow_dispatch:
 permissions:
   contents: read
