@@ -15,16 +15,19 @@ var LOCK_SECONDS = 15 * 60;
 
 var SHEETS = {
   Members: ['cas_no', 'name', 'rank', 'title', 'platoon', 'gender', 'pin', 'role', 'admin_password', 'active', 'qualifications'],
-  Operations: ['id', 'title', 'type', 'date', 'muster_time', 'dismiss_time', 'assembly_point', 'location', 'map_url',
-    'dress_code', 'equipment', 'meals', 'rest_area', 'transport', 'parking', 'manpower', 'shifts', 'qualifications',
+  Operations: ['id', 'title', 'type', 'date', 'date_end', 'muster_time', 'dismiss_time', 'assembly_point', 'location', 'map_url',
+    'dress_code', 'equipment', 'meals', 'rest_area', 'transport', 'parking', 'manpower', 'manpower_total', 'recruit_officers', 'shifts', 'qualifications',
     'oic', 'contact', 'deadline', 'approval', 'status', 'remarks', 'created_by', 'created_at',
     'parking_location', 'overnight_allowed', 'overnight_location', 'overnight_from', 'overnight_to',
-    'q_kb1_main', 'q_kb1_reserve', 'q_kb2_main', 'q_kb2_reserve', 'q_kb3_main', 'q_kb3_reserve', 'q_kb4_main', 'q_kb4_reserve', 'reserve_order', 'finalized_at', 'finalized_by',
-    'op_start', 'deputy', 'uniform', 'dress_extras', 'meal_mode', 'transport_mode', 'pickup_point', 'pickup_time', 'vehicles', 'stand_down'],
+    'q_kb0_main', 'q_kb1_main', 'q_kb1_reserve', 'q_kb2_main', 'q_kb2_reserve', 'q_kb3_main', 'q_kb3_reserve', 'q_kb4_main', 'q_kb4_reserve', 'reserve_order', 'finalized_at', 'finalized_by',
+    'op_start', 'deputy', 'third_ic', 'uniform', 'dress_extras', 'meal_mode', 'transport_mode', 'pickup_point', 'pickup_time', 'vehicles', 'stand_down',
+    'home_team', 'kb_is_main', 'allow_early_leave', 'allow_late_arrival', 'allow_self_arrive', 'parking_provided',
+    'vehicle_driver', 'vehicle_phone', 'vehicle_kind', 'vehicle_plate'],
   Registrations: ['id', 'op_id', 'cas_no', 'name', 'rank', 'title', 'platoon', 'shift', 'meal', 'meal_pref', 'parking',
     'vehicle_no', 'transport', 'remarks', 'status', 'attendance', 'check_in', 'check_out', 'admin_remarks',
     'created_at', 'updated_at', 'park_from', 'park_to', 'overnight',
-    'vehicle_type', 'contact_phone', 'park_status', 'overnight_status'],
+    'vehicle_type', 'contact_phone', 'park_status', 'overnight_status',
+    'early_leave', 'late_arrival', 'self_arrive'],
   Log: ['ts', 'cas_no', 'action', 'detail']
 };
 
@@ -434,6 +437,7 @@ function register_(s, req) {
   var shifts = op.shifts ? op.shifts.split(/[,，\n]/).map(function (x) { return x.trim(); }).filter(String) : [];
   var shift = str_(req.shift);
   if (shifts.length && shifts.indexOf(shift) < 0) throw new Error('請選擇更次 Please select a shift');
+  if (req.parking && op.parking_provided === 'N') throw new Error('此行動不設泊車申請 Parking not available');
   if (req.parking && !str_(req.vehicle_no)) throw new Error('請填寫車牌號碼 Vehicle No.');
   if (req.parking && !/^[2-9]\d{7}$/.test(str_(req.contact_phone).replace(/\s/g, ''))) throw new Error('泊車申請須填寫 8 位聯絡電話 Contact Phone');
   if (req.overnight && op.overnight_allowed !== 'Y') throw new Error('此行動不設夜間逗留 Overnight stay not available');
@@ -451,7 +455,10 @@ function register_(s, req) {
     overnight: req.overnight ? 'Y' : 'N',
     vehicle_type: req.parking ? (str_(req.vehicle_type) || '私家車') : '',
     contact_phone: req.parking ? str_(req.contact_phone).replace(/\s/g, '') : '',
-    park_status: '', overnight_status: ''
+    park_status: '', overnight_status: '',
+    early_leave: req.early_leave ? 'Y' : 'N',
+    late_arrival: req.late_arrival ? 'Y' : 'N',
+    self_arrive: req.self_arrive ? 'Y' : 'N'
   };
   append_('Registrations', reg);
   log_(s.cas_no, 'register', op.id + ' ' + reg.id + ' ' + reg.status);
@@ -594,6 +601,8 @@ function adminListOperations_() {
 
 function adminSaveOperation_(s, op) {
   if (!str_(op.title) || !str_(op.date)) throw new Error('請填寫行動名稱及日期');
+  if (!str_(op.deadline)) throw new Error('請填寫截止報名時間 Deadline is required');
+  if (!str_(op.date_end)) op.date_end = op.date;
   var rows = readTable_('Operations');
   var cur = op.id ? rows.filter(function (x) { return x.id === op.id; })[0] : null;
   var rec = {};
@@ -601,15 +610,19 @@ function adminSaveOperation_(s, op) {
   OP_FIELDS.filter(function (k) { return k.indexOf('q_') === 0; }).forEach(function (k) {
     var n = Math.floor(Number(rec[k] || 0));
     if (!(n >= 0)) throw new Error('名額必須為 0 或正整數 Quota must be a whole number');
-    rec[k] = n ? String(n) : '';
+    // KB0 預設保留 0；其他名額 0 存空字串
+    if (k === 'q_kb0_main') rec[k] = String(n);
+    else rec[k] = n ? String(n) : '';
   });
   rec.reserve_order = reserveOrder_(rec).join('>');
-  if (hasQuota_(rec)) {
+  if (hasQuota_(rec) || Number(rec.q_kb0_main || 0) > 0) {
     var total = 0;
     QUOTA_PLATOONS.forEach(function (p) { total += quotaOf_(rec, p).main; });
+    var kb0 = Math.floor(Number(rec.q_kb0_main || 0));
+    if (kb0) total += kb0;
     var need = Math.floor(Number(rec.manpower || 0));
-    if (!need) throw new Error('設定分隊名額時，請先填寫所需人數 Manpower is required');
-    if (total !== need) throw new Error('各分隊正選總和（' + total + '）必須等於所需人數（' + need + '）Main quota total must equal manpower');
+    if (!need) throw new Error('設定分隊名額時，請先填寫招募實力 Manpower is required');
+    if (total !== need) throw new Error('各分隊正選總和（' + total + '）必須等於招募實力（' + need + '）Main quota total must equal manpower');
   }
   if (cur) {
     rec.id = cur.id; rec.created_by = cur.created_by; rec.created_at = cur.created_at;
