@@ -11,21 +11,36 @@ function addDays(n: number) {
   return d.toISOString().slice(0, 10);
 }
 
+/** 首次用 Title 登入後設 6 位秘碼，回傳 token */
+function loginWithTitle(gas: ReturnType<typeof loadGas>, cas: string, title: string, pin = '258013') {
+  const r = gas.call({ action: 'login', login_id: cas, password: title });
+  if (!r.ok) return null;
+  if (r.data?.user?.must_set_pin) {
+    const s = gas.call({ action: 'setPin', token: r.data.token, pin });
+    if (!s.ok) return null;
+  }
+  return r.data.token as string;
+}
+
 export function createDemoBackend() {
   const store: Record<string, string[][]> = {};
   const gas = loadGas(code, store);
   gas.setup();
+  // admin_password 欄留空（LG-08）；首次密碼用 Title；SSL 用 role=ssl 以便管理登入（LG-01）
   const fake: string[][] = [
-    ['90000', '示範管理員', 'V', 'DC1', 'KB0', 'M', '00', 'admin', 'demo-admin', 'Y', ''],
-    ['90101', '陳大文', 'IV', 'PC-1', 'KB1', 'M', '11', 'pc', 'demo-pc-01', 'Y', 'First Aid'],
-    ['90102', '李小玲', 'II', 'DSL1-11', 'KB1', 'F', '12', 'member', '', 'Y', ''],
-    ['90201', '張志強', 'SIII', 'SSL-2', 'KB2', 'M', '21', 'member', '', 'Y', 'Chain Saw'],
-    ['90202', '黃美儀', 'I', 'M01-21', 'KB2', 'F', '22', 'member', '', 'Y', ''],
-    ['90301', '何家明', 'III', 'SL-31', 'KB3', 'M', '31', 'member', '', 'Y', 'Flood Rescue'],
-    ['90401', '周慧敏', 'II', 'DSL1-41', 'KB4', 'F', '41', 'member', '', 'Y', 'First Aid'],
+    ['90000', '示範管理員', 'V', 'DC1', 'KB0', 'M', '', 'admin', '', 'Y', ''],
+    ['90101', '陳大文', 'IV', 'PC-1', 'KB1', 'M', '', 'pc', '', 'Y', 'First Aid'],
+    ['90102', '李小玲', 'II', 'DSL1-11', 'KB1', 'F', '', 'member', '', 'Y', ''],
+    ['90201', '張志強', 'SIII', 'SSL-2', 'KB2', 'M', '', 'ssl', '', 'Y', 'Chain Saw'],
+    ['90202', '黃美儀', 'I', 'M01-21', 'KB2', 'F', '', 'member', '', 'Y', ''],
+    ['90301', '何家明', 'III', 'SL-31', 'KB3', 'M', '', 'member', '', 'Y', 'Flood Rescue'],
+    ['90401', '周慧敏', 'II', 'DSL1-41', 'KB4', 'F', '', 'member', '', 'Y', 'First Aid'],
   ];
   store.Members = [H.Members, ...fake];
-  const admin = gas.call({ action: 'adminLogin', login_id: '90000', password: 'demo-admin' }).data.token;
+  const adminFirst = gas.call({ action: 'adminLogin', login_id: '90000', password: 'DC1' });
+  if (!adminFirst.ok) throw new Error('demo admin login: ' + adminFirst.error);
+  gas.call({ action: 'setPin', token: adminFirst.data.token, pin: '258013' });
+  const admin = adminFirst.data.token;
   const base = {
     dress_code: '水樽、雨具、電筒', equipment: '', uniform: '短袖行動制服 Short-sleeve Operational Uniform', dress_extras: '反光衣 Reflective Vest',
     meal_mode: '總部訂飯 HQ Meal Order', meals: '19:00 派飯盒', rest_area: '', transport: '', transport_mode: '自行前往 Own Arrangement',
@@ -40,19 +55,17 @@ export function createDemoBackend() {
       rest_area: '', oic: 'PC-1', contact: 'PC-1 陳大文', deadline: `${addDays(8)}T18:00`, approval: 'manual' },
   ];
   const saved = ops.map((op) => gas.call({ action: 'admin.saveOperation', token: admin, op }).data);
-  // 示範報名：颱風當值有泊車及夜間逗留申請
   const ty = saved[1];
   if (!ty?.id) console.warn('demo seed op', JSON.stringify(saved));
   if (ty?.id) {
-    const reg = (title: string, cas: string, extra: Record<string, unknown>) => {
-      const t = gas.call({ action: 'login', login_id: title, password: cas }).data?.token;
-      if (t) gas.call({ action: 'setPin', token: t, pin: '2580' });
+    const reg = (cas: string, title: string, extra: Record<string, unknown>) => {
+      const t = loginWithTitle(gas, cas, title);
       const r = t ? gas.call({ action: 'register', token: t, op_id: ty.id, shift: '日更 Day', ...extra }) : { ok: false, error: 'login' };
-      if (!r.ok) console.warn('demo seed', cas, r.error);
+      if (!r.ok) console.warn('demo seed', cas, (r as { error?: string }).error);
     };
-    reg('SSL-2', '90201', { parking: true, vehicle_no: 'KB2021', vehicle_type: '私家車', contact_phone: '91230001', park_from: '07:30', park_to: '20:30', overnight: true });
-    reg('SL-31', '90301', { parking: true, vehicle_no: 'MC331', vehicle_type: '電單車', contact_phone: '61230002', park_from: '07:30', park_to: '20:30' });
-    reg('DSL1-41', '90401', { overnight: true });
+    reg('90201', 'SSL-2', { parking: true, vehicle_no: 'KB2021', vehicle_type: '私家車', contact_phone: '91230001', park_from: '07:30', park_to: '20:30', overnight: true });
+    reg('90301', 'SL-31', { parking: true, vehicle_no: 'MC331', vehicle_type: '電單車', contact_phone: '61230002', park_from: '07:30', park_to: '20:30' });
+    reg('90401', 'DSL1-41', { overnight: true });
   }
   return gas;
 }
