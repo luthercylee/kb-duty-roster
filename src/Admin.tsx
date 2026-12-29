@@ -811,9 +811,12 @@ function OpManage({ op, user, onBack, onEdit, onChanged }: { op: Operation; user
   const [alertMsg, setAlertMsg] = useState('');
   const [busy, setBusy] = useState('');
 
-  const loadRegs = useCallback(() => {
+  const loadRegs = useCallback(async () => {
     setErr('');
-    call<Registration[]>('admin.listRegistrations', { op_id: op.id }).then(setRegs).catch((e) => setErr(e.message));
+    try {
+      const rows = await call<Registration[]>('admin.listRegistrations', { op_id: op.id });
+      setRegs(rows);
+    } catch (e) { setErr((e as Error).message); }
   }, [op.id]);
   useEffect(() => { loadRegs(); }, [loadRegs]);
 
@@ -854,7 +857,7 @@ function OpManage({ op, user, onBack, onEdit, onChanged }: { op: Operation; user
       await call<DraftResult>('admin.generateDraft', { op_id: op.id });
       setEarlyDraftAsk(false);
       onChanged();
-      loadRegs();
+      await loadRegs();
       setDraftOpen(true);
     } catch (e) { setErr((e as Error).message); } finally { setBusy(''); }
   };
