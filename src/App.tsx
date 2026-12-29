@@ -114,14 +114,20 @@ export default function App() {
   return (
     <div className="min-h-screen">
       <header className="no-print bg-navy-800 text-white">
-        <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-x-3 gap-y-2 px-4 py-3">
-          <div className="grid h-9 w-9 shrink-0 place-items-center rounded-md bg-ember-600 text-sm font-bold" aria-hidden>KB</div>
-          <div className="min-w-0 flex-1 basis-40">
-            <p className="text-sm font-semibold sm:truncate sm:text-base">{tr("九龍B中隊 行動報更系統")}</p>
-            <p className="text-[11px] leading-snug text-navy-200 sm:truncate">CAS Kowloon Region B Company · Operational Duty Roster{sess?.user.admin ? tr(' · 管理') : ''}</p>
+        <div className="mx-auto flex max-w-6xl flex-col gap-2 px-4 py-3 sm:flex-row sm:flex-wrap sm:items-center sm:gap-x-3">
+          <div className="flex min-w-0 items-center gap-3 sm:flex-1">
+            <div className="grid h-9 w-9 shrink-0 place-items-center rounded-md bg-ember-600 text-sm font-bold" aria-hidden>KB</div>
+            <div className="min-w-0 flex-1">
+              <p className="text-sm font-semibold sm:text-base">{tr("九龍B中隊 行動報更系統")}</p>
+              <p className="text-[11px] leading-snug text-navy-200">CAS Kowloon Region B Company · Operational Duty Roster{sess?.user.admin ? tr(' · 管理') : ''}</p>
+            </div>
           </div>
-          {sess && <LanguageSwitcher tone="dark" />}
-          {sess && <button className="btn px-2.5 py-1.5 text-navy-100 hover:bg-navy-700" onClick={logout} data-testid="button-logout">{tr("登出")}</button>}
+          {sess && (
+            <div className="flex items-center justify-between gap-3 sm:ml-auto sm:justify-end">
+              <button className="btn order-1 px-2.5 py-1.5 text-navy-100 hover:bg-navy-700 sm:order-2" onClick={logout} data-testid="button-logout">{tr("登出")}</button>
+              <div className="order-2 sm:order-1"><LanguageSwitcher tone="dark" /></div>
+            </div>
+          )}
         </div>
         {DEMO && <div className="bg-ember-600 px-4 py-1.5 text-center text-sm font-semibold text-white">{tr("示範模式：資料只存於此瀏覽器頁面，重新整理後會重設")}</div>}
       </header>

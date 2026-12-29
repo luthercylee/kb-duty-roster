@@ -909,31 +909,33 @@ function OpManage({ op, user, onBack, onEdit, onChanged }: { op: Operation; user
       <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-start" data-testid="op-manage-actions">
         <button className="btn-ghost self-start" onClick={onBack}>{tr("← 返回列表")}</button>
         <div className="hidden flex-1 sm:block" />
-        <div className="flex flex-wrap items-center gap-2" data-group="view">
-          <button className="btn-outline" onClick={() => setDetailOpen(true)}>{tr("行動詳情")}</button>
-          {canEditOp && <button className="btn-outline" onClick={handleEditOpClick} data-testid="button-edit-op">{tr("修改行動")}</button>}
+        <div className="flex max-w-full flex-nowrap items-center gap-2 overflow-x-auto pb-1 sm:contents" data-testid="op-manage-actions-scroll">
+        <div className="flex shrink-0 flex-nowrap items-center gap-2 sm:flex-wrap" data-group="view">
+          <button className="btn-outline shrink-0 whitespace-nowrap" onClick={() => setDetailOpen(true)}>{tr("行動詳情")}</button>
+          {canEditOp && <button className="btn-outline shrink-0 whitespace-nowrap" onClick={handleEditOpClick} data-testid="button-edit-op">{tr("修改行動")}</button>}
         </div>
-        <div className="flex flex-wrap items-center gap-2 sm:border-l sm:border-slate-200 sm:pl-2" data-group="output">
-          <button className="btn-outline" onClick={exportRoll} disabled={!regs} data-testid="button-export-roll">{tr("匯出名單")}</button>
-          <button className="btn-outline" onClick={() => setNoticesOpen(true)} data-testid="button-notices">{tr("通知同報告")}</button>
-          <button className="btn-outline" onClick={() => setWaOpen(true)} disabled={!regs} data-testid="button-whatsapp">{tr("WhatsApp 範本")}</button>
-          {canForms && !isCancelled && <button className="btn-outline" onClick={() => setFormsOpen(true)} disabled={!regs} data-testid="button-forms">{tr("泊車／夜間逗留申請")}</button>}
+        <div className="flex shrink-0 flex-nowrap items-center gap-2 sm:flex-wrap sm:border-l sm:border-slate-200 sm:pl-2" data-group="output">
+          <button className="btn-outline shrink-0 whitespace-nowrap" onClick={exportRoll} disabled={!regs} data-testid="button-export-roll">{tr("匯出名單")}</button>
+          <button className="btn-outline shrink-0 whitespace-nowrap" onClick={() => setNoticesOpen(true)} data-testid="button-notices">{tr("通知同報告")}</button>
+          <button className="btn-outline shrink-0 whitespace-nowrap" onClick={() => setWaOpen(true)} disabled={!regs} data-testid="button-whatsapp">{tr("WhatsApp 範本")}</button>
+          {canForms && !isCancelled && <button className="btn-outline shrink-0 whitespace-nowrap" onClick={() => setFormsOpen(true)} disabled={!regs} data-testid="button-forms">{tr("泊車／夜間逗留申請")}</button>}
         </div>
         {isCommander && !isCancelled && ((op.status === 'open' && !op.draft_at && !op.confirmed_at) || op.draft_at || op.confirmed_at) && (
-          <div className="flex flex-wrap items-center gap-2 sm:border-l sm:border-slate-200 sm:pl-2" data-group="roster">
+          <div className="flex shrink-0 flex-nowrap items-center gap-2 sm:flex-wrap sm:border-l sm:border-slate-200 sm:pl-2" data-group="roster">
             {op.status === 'open' && !op.draft_at && !op.confirmed_at && (
-              <button className="btn-accent" onClick={() => setEarlyDraftAsk(true)} data-testid="button-early-draft">{tr("提早輸出名單草稿")}</button>
+              <button className="btn-accent shrink-0 whitespace-nowrap" onClick={() => setEarlyDraftAsk(true)} data-testid="button-early-draft">{tr("提早輸出名單草稿")}</button>
             )}
             {(op.draft_at || op.confirmed_at) && (
-              <button className="btn-primary" onClick={() => setDraftOpen(true)} data-testid="button-open-draft">{tr("修改及確認最終名單")}</button>
+              <button className="btn-primary shrink-0 whitespace-nowrap" onClick={() => setDraftOpen(true)} data-testid="button-open-draft">{tr("修改及確認最終名單")}</button>
             )}
           </div>
         )}
         {isCommander && !isCancelled && (
-          <div className="flex flex-wrap items-center gap-2 sm:border-l sm:border-slate-200 sm:pl-2" data-group="cancel">
-            <button className="rounded-md border border-red-300 px-3 py-2 text-sm font-medium text-red-700 hover:bg-red-50" onClick={() => setCancelAsk(true)} data-testid="button-cancel-op">{tr("取消行動")}</button>
+          <div className="flex shrink-0 flex-nowrap items-center gap-2 sm:flex-wrap sm:border-l sm:border-slate-200 sm:pl-2" data-group="cancel">
+            <button className="shrink-0 whitespace-nowrap rounded-md border border-red-300 px-3 py-2 text-sm font-medium text-red-700 hover:bg-red-50" onClick={() => setCancelAsk(true)} data-testid="button-cancel-op">{tr("取消行動")}</button>
           </div>
         )}
+        </div>
       </div>
 
       {isCancelled && (
