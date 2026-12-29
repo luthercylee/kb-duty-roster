@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import * as XLSX from 'xlsx';
-import { tr, translateText } from './i18n';
+import { getLang, tr, translateText } from './i18n';
 
 export function Badge({ cls, children }: { cls: string; children: ReactNode }) {
   return <span className={`inline-flex items-center whitespace-nowrap rounded px-1.5 py-0.5 text-xs font-medium ring-1 ring-inset ${cls}`}>{typeof children === 'string' ? translateText(children) : children}</span>;
@@ -55,7 +55,7 @@ export function Modal({ title, onClose, children, wide }: { title: string; onClo
 export function Info({ label, value }: { label: string; value?: string }) {
   if (!value) return null;
   return (
-    <div className="grid grid-cols-[5.5rem_1fr] gap-2 py-1 text-sm">
+    <div className={getLang() === 'en' ? 'grid grid-cols-1 gap-0.5 py-1 text-sm sm:grid-cols-[10.5rem_1fr] sm:gap-2' : 'grid grid-cols-[5.5rem_1fr] gap-2 py-1 text-sm'}>
       <dt className="text-slate-500">{translateText(label)}</dt>
       <dd className="whitespace-pre-wrap text-slate-800">{translateText(value)}</dd>
     </div>

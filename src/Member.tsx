@@ -16,7 +16,7 @@ function Sec({ t, children }: { t: string; children: React.ReactNode }) {
 }
 
 export function OpDetails({ op }: { op: Partial<Operation> }) {
-  const dress = [op.uniform, splitList(op.dress_extras).map(zh).join('、') && `另備：${splitList(op.dress_extras).map(zh).join('、')}`, op.dress_code].filter(Boolean).join('\n');
+  const dress = [op.uniform, splitList(op.dress_extras).map(zh).join('、') && `另備：${splitList(op.dress_extras).map(zh).join('、')}`, op.dress_code && (/^其他裝備[:：]/.test(op.dress_code) ? op.dress_code : '其他裝備：' + op.dress_code)].filter(Boolean).join('\n');
   const meal = normalizeMealMode(op.meal_mode);
   const vehicleInfo = [op.vehicle_driver && `司機：${op.vehicle_driver}`, op.vehicle_phone && `電話：${op.vehicle_phone}`, op.vehicle_kind, op.vehicle_plate].filter(Boolean).join(' / ');
   const transportText = transportProvided(op)
@@ -121,7 +121,7 @@ function RegOptionsForm({
         <div className="rounded-md border border-amber-300 bg-amber-50 p-3 text-xs text-amber-950" data-testid="member-hq-hint">
           <div className="flex items-start justify-between gap-2">
             <div><p className="font-semibold">{translateText(hintPopup.title)}</p><p className="mt-1">{translateText(hintPopup.body)}</p></div>
-            <button type="button" className="btn-ghost px-1.5 py-0.5 text-xs" onClick={() => setHintPopup(null)}>{tr("知道了")}</button>
+            <button type="button" className="btn-ghost shrink-0 whitespace-nowrap px-2.5 py-0.5 text-xs" onClick={() => setHintPopup(null)}>{tr("知道了")}</button>
           </div>
         </div>
       )}
@@ -274,20 +274,20 @@ function OpsList({ onChanged }: { onChanged: () => void }) {
         const locked48h = isConfirmed && hoursUntilMuster(op) <= 48;
         return (
           <div key={op.id} className="card p-4" data-testid={`op-card-${op.id}`}>
-            <div className="flex flex-wrap items-start justify-between gap-2">
-              <div>
-                <p className="text-xs font-medium text-ember-700">{translateText(zh(op.type))}</p>
-                <h3 className="text-base font-semibold text-navy-800">{opTitle(op)}</h3>
-              </div>
-              <div className="flex flex-wrap items-center gap-1.5">
+            <div className="flex items-start justify-between gap-2">
+              <p className="min-w-0 text-xs font-medium text-ember-700">{translateText(zh(op.type))}</p>
+              <div className="flex shrink-0 flex-wrap items-center justify-end gap-1.5">
                 <Badge cls={opSt.cls}>{opSt.zh}</Badge>
                 {st && <Badge cls={st.cls}>{st.zh}</Badge>}
               </div>
             </div>
-            <p className="mt-1.5 text-sm text-slate-600">
-              {translateText(fmtDate(op.date))} {tr("· 集合")}{' '}{op.muster_time} · {op.assembly_point || opLocation(op)}
-            </p>
-            {op.deadline && <p className="mt-0.5 text-xs text-slate-500">{tr("截止報名：")}{fmtDT(op.deadline)}</p>}
+            <h3 className="mt-0.5 text-base font-semibold text-navy-800">{opTitle(op)}</h3>
+            <div className="mt-1.5 text-sm text-slate-600">
+              <p className="sm:inline">{translateText(fmtDate(op.date))}</p>
+              <p className="sm:inline"><span className="hidden sm:inline"> {tr("· ")}</span>{tr("集合")}{' '}{op.muster_time}</p>
+              <p className="sm:inline"><span className="hidden sm:inline"> · </span>{translateText(op.assembly_point || opLocation(op))}</p>
+            </div>
+            {op.deadline && <p className="mt-0.5 text-xs text-slate-600">{tr("截止報名：")}{fmtDT(op.deadline)}</p>}
             <div className="mt-3 flex flex-wrap gap-2">
               <button className="btn-outline py-1.5 text-xs" onClick={() => setDetail(op)}>{tr("檢視詳情")}</button>
               {!my && op.can_register && (
@@ -314,6 +314,9 @@ function OpsList({ onChanged }: { onChanged: () => void }) {
 
       {regOp && (
         <Modal title={tr`報名 — ${regOp.title}`} onClose={() => setRegOp(null)}>
+          <p className="mb-3 rounded-md bg-slate-50 px-3 py-2 text-xs text-slate-600" data-testid="register-summary">
+            {translateText(fmtDate(regOp.date || ''))}{' · '}{tr("集合")}{' '}{regOp.muster_time || '—'}{' · '}{translateText(regOp.assembly_point || opLocation(regOp))}
+          </p>
           <RegOptionsForm
             op={regOp}
             submitLabel={tr("確認報名 Submit Registration")}
@@ -406,7 +409,7 @@ function MyDuties({ refreshKey }: { refreshKey: number }) {
             <div className="flex flex-wrap items-start justify-between gap-2">
               <div>
                 <h3 className="text-base font-semibold text-navy-800">{opTitle(op) || r.op_id}</h3>
-                <p className="text-xs text-slate-500">{translateText(fmtDate(op.date || ''))} {tr("· 集合")}{' '}{op.muster_time} · {op.assembly_point || opLocation(op)}</p>
+                <p className="text-xs text-slate-500">{translateText(fmtDate(op.date || ''))} {tr("· 集合")}{' '}{op.muster_time} · {translateText(op.assembly_point || opLocation(op))}</p>
               </div>
               <Badge cls={st.cls}>{st.zh}</Badge>
             </div>

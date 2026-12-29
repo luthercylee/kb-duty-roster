@@ -4,7 +4,7 @@ import MemberHome from './Member';
 import AdminHome from './Admin';
 import { ErrorBox } from './ui';
 import { PinForm } from './PinForm';
-import { LanguageSwitcher, tr } from './i18n';
+import { getLang, LanguageSwitcher, tr } from './i18n';
 
 const KEY = 'kb-roster-session';
 const store = {
@@ -94,7 +94,7 @@ function Login({ onLogin }: { onLogin: (token: string, user: User) => void }) {
           )}
         </form>
       </div>
-      <p className="mt-4 text-center text-xs text-slate-500">{tr("此系統只供民安隊九龍區域B中隊行動報更之用。")}<br />For internal operational use only.</p>
+      <p className="mt-4 text-center text-xs text-slate-500">{tr("此系統只供民安隊九龍區域B中隊行動報更之用。")}{getLang() !== 'en' && <><br />For internal operational use only.</>}</p>
     </div>
   );
 }
@@ -117,13 +117,13 @@ export default function App() {
         <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-x-3 gap-y-2 px-4 py-3">
           <div className="grid h-9 w-9 shrink-0 place-items-center rounded-md bg-ember-600 text-sm font-bold" aria-hidden>KB</div>
           <div className="min-w-0 flex-1 basis-40">
-            <p className="truncate text-sm font-semibold sm:text-base">{tr("九龍B中隊 行動報更系統")}</p>
-            <p className="truncate text-[11px] text-navy-200">CAS Kowloon Region B Company · Operational Duty Roster{sess?.user.admin ? tr(' · 管理') : ''}</p>
+            <p className="text-sm font-semibold sm:truncate sm:text-base">{tr("九龍B中隊 行動報更系統")}</p>
+            <p className="text-[11px] leading-snug text-navy-200 sm:truncate">CAS Kowloon Region B Company · Operational Duty Roster{sess?.user.admin ? tr(' · 管理') : ''}</p>
           </div>
           {sess && <LanguageSwitcher tone="dark" />}
           {sess && <button className="btn px-2.5 py-1.5 text-navy-100 hover:bg-navy-700" onClick={logout} data-testid="button-logout">{tr("登出")}</button>}
         </div>
-        {DEMO && <div className="bg-ember-600 px-4 py-1 text-center text-xs">{tr("示範模式：資料只存於此瀏覽器頁面，重新整理後會重設")}</div>}
+        {DEMO && <div className="bg-ember-600 px-4 py-1.5 text-center text-sm font-semibold text-white">{tr("示範模式：資料只存於此瀏覽器頁面，重新整理後會重設")}</div>}
       </header>
       <main className="mx-auto max-w-6xl px-4 py-5">
         {!sess ? <Login onLogin={login} /> : sess.user.must_set_pin ? (
