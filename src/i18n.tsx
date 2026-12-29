@@ -214,7 +214,7 @@ export function LanguageSwitcher({ tone = 'light' }: { tone?: 'light' | 'dark' }
           aria-pressed={lang === l.id}
           onClick={() => setLang(l.id)}
           data-testid={`lang-${l.id}`}
-          className={`px-2 py-1 font-medium transition ${
+          className={`min-h-9 px-2.5 py-2 font-medium transition ${
             lang === l.id
               ? dark ? 'bg-white text-navy-800' : 'bg-navy-800 text-white'
               : dark ? 'text-navy-100 hover:bg-navy-700' : 'bg-white text-slate-600 hover:bg-slate-100'
