@@ -1,4 +1,4 @@
-import { hasQuota, isOfficer, mealProvided, QUOTA_PLATOONS, qKey, splitList, transportProvided, zh, type Operation, type Registration } from './api';
+import { fmtRecruitStrength, hasQuota, isOfficer, mealProvided, normalizeMealMode, QUOTA_PLATOONS, qKey, splitList, transportProvided, zh, type Operation, type Registration } from './api';
 
 const appUrl = () => (typeof window !== 'undefined' ? window.location.origin + window.location.pathname : '');
 const WD = ['日', '一', '二', '三', '四', '五', '六'];
@@ -18,7 +18,7 @@ export const waTime = (op: Operation) => {
   return [a, b].filter(Boolean).join('-');
 };
 export const waDress = (op: Operation) => [op.uniform && zh(op.uniform), ...splitList(op.dress_extras).map(zh), ...splitList((op.dress_code || '').replace(/[、；;]/g, ','))].filter(Boolean).join('、');
-export const waMeal = (op: Operation) => [op.meal_mode ? zh(op.meal_mode) : '', op.meals].filter(Boolean).join('，');
+export const waMeal = (op: Operation) => (op.meal_mode ? zh(normalizeMealMode(op.meal_mode)) : '');
 
 const active = (r: Registration) => r.status === 'confirmed';
 const sortRoll = (a: Registration, b: Registration) =>
@@ -74,7 +74,7 @@ export function waRecruit(op: Operation) {
     })
     : [];
   return nl([
-    header(op, `招募 ${op.manpower || '不限'} 人`),
+    header(op, `招募 ${fmtRecruitStrength(op) || '不限'} 人`),
     ...quota,
     '',
     `*報名截止: ${waDate(op.deadline.slice(0, 10))} ${hhmm(op.deadline.slice(11, 16))}*`,
