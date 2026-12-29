@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import * as XLSX from 'xlsx';
 import {
   call, combineDeadline, deadlineTimeOf, DRAFT_STATUS_LABEL, DRESS_EXTRA_GROUPS,
-  fmtDate, fmtDateZh, fmtDT, hasQuota, hoursUntilMuster, MEAL_MODES, mealProvided,
+  fmtDate, fmtDT, hasQuota, hoursUntilMuster, MEAL_MODES, mealProvided,
   nominalRollRows, OP_STATUS, OP_TYPES, parkingProvided, parseOrder, PLATOONS, qKey,
   fmtRecruitStrength, joinStrength, localizeOpText, normalizeMealMode, opLocation, opTitle, splitStrength,
   QUOTA_PLATOONS, rankWeight, splitList, STATUS_LABEL, TIME_TICK_OPTIONS, TRANSPORT_MODES,
@@ -168,11 +168,9 @@ function QuotaEditor({ f, set }: { f: Partial<Operation>; set: (k: keyof Operati
   );
 }
 
-const DATE_HINT = 'mt-1 text-xs font-medium text-navy-700';
-
 const H = ({ t }: { t: string }) => <h3 className="mt-2 border-b border-slate-200 pb-1 text-xs font-semibold uppercase tracking-wide text-navy-700 sm:col-span-2">{translateText(t)}</h3>;
 function F({ label, children, span }: { label: string; children: React.ReactNode; span?: boolean }) {
-  return <div className={span ? 'sm:col-span-2' : ''}><label className="label">{translateText(label)}</label>{children}</div>;
+  return <div className={`min-w-0 max-w-full ${span ? 'sm:col-span-2' : ''}`}><label className="label">{translateText(label)}</label>{children}</div>;
 }
 
 function OpForm({
@@ -273,29 +271,40 @@ function OpForm({
       </F>
 
       <H t={tr("1. 時 Time")} />
-      <F label={tr("開始日期 Start Date *")}>
-        {inp('date', { type: 'date', required: true, 'data-testid': 'input-op-date' } as React.InputHTMLAttributes<HTMLInputElement>)}
-        {f.date && <p className={DATE_HINT}>{translateText(fmtDateZh(f.date))}</p>}
-      </F>
-      <F label={tr("結束日期 End Date")}>
-        {inp('date_end', { type: 'date', 'data-testid': 'input-op-date-end' } as React.InputHTMLAttributes<HTMLInputElement>)}
-        {f.date_end && <p className={DATE_HINT}>{translateText(fmtDateZh(f.date_end))}</p>}
-      </F>
-      <F label={tr("開始時間")}>
-        <Time24 value={f.op_start} onChange={(v) => setF((p) => ({ ...p, op_start: v }))} testId="input-op-start" label="開始時間" />
-      </F>
-      <F label={tr("結束時間")}>
-        <Time24 value={f.dismiss_time} onChange={(v) => setF((p) => ({ ...p, dismiss_time: v }))} testId="input-op-dismiss" label="結束時間" />
-      </F>
-      <F label={tr("集合時間")}><Time24 value={f.muster_time} onChange={(v) => setF((p) => ({ ...p, muster_time: v }))} testId="input-op-muster" label="集合時間" /></F>
-      <F label={tr("截止報名時間") + ' *'}>
-        <div className="space-y-2">
-          <input className="input" type="date" value={(f.deadline || '').slice(0, 10) || f.date || ''}
-            onChange={(e) => setF((p) => ({ ...p, deadline: combineDeadline(e.target.value, dlTime || '23:59') }))} data-testid="input-op-deadline-date" />
-          {((f.deadline || '').slice(0, 10) || f.date) && <p className={DATE_HINT}>{translateText(fmtDateZh((f.deadline || '').slice(0, 10) || f.date || ''))}</p>}
-          <Time24 required value={dlTime} onChange={(v) => setF((p) => ({ ...p, deadline: combineDeadline((p.deadline || '').slice(0, 10) || p.date || '', v) }))} testId="input-op-deadline-time" label="截止報名時間" />
+      <div className="grid min-w-0 max-w-full gap-3 sm:col-span-2 sm:grid-cols-2">
+        <div className="min-w-0 sm:order-1">
+          <F label={tr("開始日期 Start Date *")}>
+            {inp('date', { type: 'date', required: true, 'data-testid': 'input-op-date' } as React.InputHTMLAttributes<HTMLInputElement>)}
+          </F>
         </div>
-      </F>
+        <div className="min-w-0 sm:order-3">
+          <F label={tr("開始時間")}>
+            <Time24 value={f.op_start} onChange={(v) => setF((p) => ({ ...p, op_start: v }))} testId="input-op-start" label="開始時間" />
+          </F>
+        </div>
+        <div className="min-w-0 sm:order-2">
+          <F label={tr("結束日期 End Date")}>
+            {inp('date_end', { type: 'date', 'data-testid': 'input-op-date-end' } as React.InputHTMLAttributes<HTMLInputElement>)}
+          </F>
+        </div>
+        <div className="min-w-0 sm:order-4">
+          <F label={tr("結束時間")}>
+            <Time24 value={f.dismiss_time} onChange={(v) => setF((p) => ({ ...p, dismiss_time: v }))} testId="input-op-dismiss" label="結束時間" />
+          </F>
+        </div>
+        <div className="min-w-0 sm:order-5">
+          <F label={tr("集合時間")}><Time24 value={f.muster_time} onChange={(v) => setF((p) => ({ ...p, muster_time: v }))} testId="input-op-muster" label="集合時間" /></F>
+        </div>
+        <div className="min-w-0 sm:order-6">
+          <F label={tr("截止報名時間") + ' *'}>
+            <div className="space-y-2">
+              <input className="input" type="date" value={(f.deadline || '').slice(0, 10) || f.date || ''}
+                onChange={(e) => setF((p) => ({ ...p, deadline: combineDeadline(e.target.value, dlTime || '23:59') }))} data-testid="input-op-deadline-date" />
+              <Time24 required value={dlTime} onChange={(v) => setF((p) => ({ ...p, deadline: combineDeadline((p.deadline || '').slice(0, 10) || p.date || '', v) }))} testId="input-op-deadline-time" label="截止報名時間" />
+            </div>
+          </F>
+        </div>
+      </div>
 
       <H t={tr("2. 地 Location")} />
       <F label={tr("集合地點 Assembly Point")} span>{inp('assembly_point', { placeholder: tr('例：民安隊總部'), 'data-testid': 'input-op-assembly' } as React.InputHTMLAttributes<HTMLInputElement>)}</F>
