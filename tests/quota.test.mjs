@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { ceilHalf, floorTenth, parseRecruitStrength, suggestQuotas, mainQuotaTotal } from '../src/quotaSuggest.ts';
+import { ceilHalf, floorTenth, parseRecruitStrength, suggestQuotas, mainQuotaTotal } from '../src/quotaSuggest.js';
 
 assert.equal(ceilHalf(21), 11);
 assert.equal(ceilHalf(20), 10);

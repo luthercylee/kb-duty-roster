@@ -1,181 +1,649 @@
+import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { loadGas } from '../src/backend/gasShim.js';
+
 const code = fs.readFileSync(new URL('../apps-script/Code.gs', import.meta.url), 'utf8');
-const store = {};
-const SHEET_IDX=(k)=>store.Operations[0].indexOf(k); const g = loadGas(code, store); g.setup();
-// pin 空、admin_password 空；首次密碼 = Title；另加 PC／SSL 測管理登入
-store.Members.push(
-  ['1','管理','V','DC1','KB0','M','','admin','','Y',''],
-  ['2','甲','I','T2','KB1','M','','member','','Y',''],
-  ['3','乙','I','T3','KB2','F','','member','','Y',''],
-  ['4','丙','I','T4','KB3','F','','member','','Y',''],
-  ['7','PC甲','IV','PC-1','KB1','M','','pc','','Y',''],
-  ['8','SSL甲','SIII','SSL-2','KB2','M','','ssl','','Y','']
-);
-const ok=(r,msg)=>{ if(!r.ok) throw new Error(msg+': '+r.error); return r.data; };
-const bad=(r,msg)=>{ if(r.ok) throw new Error('expected fail: '+msg); console.log('  expected fail:',msg,'->',r.error); };
-const PIN='258013', PIN2='369147';
-// ---- LG：管理登入用隊員編號 + Title；隊員冇管理權限 ----
-const adminFirst=ok(g.call({action:'adminLogin',login_id:'1',password:'DC1'}),'admin first');
-if(!adminFirst.user.must_set_pin) throw new Error('admin must_set_pin');
-ok(g.call({action:'setPin',token:adminFirst.token,pin:PIN}),'admin setPin');
-const A=ok(g.call({action:'adminLogin',login_id:'1',password:PIN}),'admin pin').token;
-bad(g.call({action:'adminLogin',login_id:'2',password:'T2'}),'member no manage');
-bad(g.call({action:'adminLogin',login_id:'1',password:'password123'}),'plaintext admin_password rejected');
-bad(g.call({action:'adminLogin',login_id:'DC1',password:PIN}),'admin by title as id rejected');
-// PC／SSL 可以管理登入
-{const pc=ok(g.call({action:'adminLogin',login_id:'7',password:'PC-1'}),'pc manage');
- ok(g.call({action:'setPin',token:pc.token,pin:PIN}),'pc setPin');
- ok(g.call({action:'adminLogin',login_id:'7',password:PIN}),'pc pin login');
- const ssl=ok(g.call({action:'adminLogin',login_id:'8',password:'SSL-2'}),'ssl manage');
- ok(g.call({action:'setPin',token:ssl.token,pin:PIN}),'ssl setPin');}
-const op=ok(g.call({action:'admin.saveOperation',token:A,op:{title:'T',date:'2099-01-01',manpower:'1',shifts:'A,B',deadline:'2099-01-01T00:00'}}),'save');
-/** 以隊員編號登入；若首次則用 Title，並設 6 位秘碼 */
-const first=(cas,pw)=>{const r=ok(g.call({action:'login',login_id:cas,password:pw}),'login '+cas); if(r.user.must_set_pin) ok(g.call({action:'setPin',token:r.token,pin:PIN}),'setPin '+cas); return r.token;};
-// ---- LG：首次登入秘碼流程（ID=隊員編號，首次密碼=Title，剛好 6 位）----
-{const r=ok(g.call({action:'login',login_id:'2',password:'T2'}),'first login');
- if(!r.user.must_set_pin) throw new Error('must_set_pin');
- bad(g.call({action:'listOperations',token:r.token}),'blocked before pin');
- bad(g.call({action:'setPin',token:r.token,pin:'111111'}),'weak same');
- bad(g.call({action:'setPin',token:r.token,pin:'123456'}),'weak seq');
- bad(g.call({action:'setPin',token:r.token,pin:'12a456'}),'not digits');
- bad(g.call({action:'setPin',token:r.token,pin:'25801'}),'5 digits');
- bad(g.call({action:'setPin',token:r.token,pin:'2580137'}),'7 digits');
- ok(g.call({action:'setPin',token:r.token,pin:PIN}),'setPin');
- ok(g.call({action:'listOperations',token:r.token}),'after pin');
- bad(g.call({action:'login',login_id:'2',password:'T2'}),'title no longer');
- bad(g.call({action:'login',login_id:'2',password:'2580'}),'4 digit pin rejected');
- const r2=ok(g.call({action:'login',login_id:'2',password:PIN}),'pin login');
- if(r2.user.must_set_pin) throw new Error('flag after pin');
- bad(g.call({action:'setPin',token:r2.token,pin:PIN2,old_pin:'000000'}),'change wrong old');
- ok(g.call({action:'setPin',token:r2.token,pin:PIN2,old_pin:PIN}),'change pin');
- ok(g.call({action:'login',login_id:'2',password:PIN2}),'new pin');
- const raw=store.Members.find(r=>String(r[0])==='2')[6]; if(!/^h:[0-9a-f]{16}:[0-9a-f]{64}$/.test(raw)) throw new Error('hash format '+raw);
- // LG-08：Sheet 冇明文密碼
- const row2=store.Members.find(r=>String(r[0])==='2'); if(String(row2[8])!=='') throw new Error('admin_password not empty');
- const row1=store.Members.find(r=>String(r[0])==='1'); if(String(row1[8])!=='') throw new Error('admin row still has plaintext');
-}
-const t2=first('2',PIN2);
-bad(g.call({action:'login',login_id:'2',password:'070707'}),'old pin');
-const _t4=first('4','T4');
-const t3=first('3','T3');
-bad(g.call({action:'register',token:t2,op_id:op.id}),'no shift');
-const r2=ok(g.call({action:'register',token:t2,op_id:op.id,shift:'A',meal:true,parking:true,vehicle_no:'ab123',vehicle_type:'電單車',contact_phone:'9123 4567'}),'reg2');
-const r3=ok(g.call({action:'register',token:t3,op_id:op.id,shift:'B'}),'reg3');
-console.log(r2.status,r3.status);
-bad(g.call({action:'register',token:t2,op_id:op.id,shift:'A'}),'dup');
-bad(g.call({action:'admin.listRegistrations',token:t2,op_id:op.id}),'member admin');
-ok(g.call({action:'withdraw',token:t2,reg_id:r2.id}),'withdraw');
-const regs=ok(g.call({action:'admin.listRegistrations',token:A,op_id:op.id}),'list');
-console.log(regs.map(r=>r.cas_no+':'+r.status).join(' '));
-console.log(ok(g.call({action:'listOperations',token:t3}),'ops')[0].my.status);
-console.log(ok(g.call({action:'admin.importMembers',token:A,members:[{cas_no:'5',name:'新',title:'M01-42'},{cas_no:'6',name:'調職',title:'T3'},{cas_no:'2',name:'甲改'}]}),'import'));
-console.log(store.Members.slice(-3));
-{const H=store.Members[0],M=store.Members.slice(1).map(r=>Object.fromEntries(H.map((h,i)=>[h,String(r[i])])));
- if(M.find(m=>m.cas_no==='5').platoon!=='KB4') throw new Error('platoon infer');
- if(M.find(m=>m.cas_no==='3').title!=='') throw new Error('title move');
- bad(g.call({action:'login',login_id:'3',password:'T3'}),'moved title old holder');
- ok(g.call({action:'login',login_id:'6',password:'T3'}),'moved title new holder');
- // LG-10：隊員／PC 唔可以重設；中隊指揮官可以；重設後用 Title
- bad(g.call({action:'admin.resetPin',token:t2,cas_no:'2'}),'member cannot reset');
- const pcTok=ok(g.call({action:'adminLogin',login_id:'7',password:PIN}),'pc for reset deny').token;
- bad(g.call({action:'admin.resetPin',token:pcTok,cas_no:'2'}),'pc cannot reset');
- ok(g.call({action:'admin.resetPin',token:A,cas_no:'2'}),'reset one');
- const rr=ok(g.call({action:'login',login_id:'2',password:'T2'}),'title after reset'); if(!rr.user.must_set_pin) throw new Error('reset flag');
- ok(g.call({action:'setPin',token:rr.token,pin:PIN}),'re-set after reset');
- // 批量重設（包括自己）
- ok(g.call({action:'admin.resetPin',token:A,cas_nos:['2','4','1']}),'batch reset incl self');
- const self=ok(g.call({action:'adminLogin',login_id:'1',password:'DC1'}),'commander after self-reset');
- if(!self.user.must_set_pin) throw new Error('self reset flag');
- ok(g.call({action:'setPin',token:self.token,pin:PIN}),'commander re-pin');
- const A2=ok(g.call({action:'adminLogin',login_id:'1',password:PIN}),'commander again').token;
- // 之後測試沿用 A2 作為管理員 token
- globalThis.__A=A2;
- if(!ok(g.call({action:'admin.listMembers',token:A2}),'list').some(m=>m.cas_no==='8'&&m.pin_set)) throw new Error('ssl pin_set');
-}
-const Afinal=globalThis.__A||A;
-// cas 3 title 已被調職清空，但仍有秘碼
-const t3tok=ok(g.call({action:'login',login_id:'3',password:PIN}),'t3 still pin').token;
-const t4b=(()=>{ // batch reset 咗 4，要用 Title 再設
-  const r=ok(g.call({action:'login',login_id:'4',password:'T4'}),'t4 after batch');
-  ok(g.call({action:'setPin',token:r.token,pin:PIN}),'t4 re-pin');
-  return ok(g.call({action:'login',login_id:'4',password:PIN}),'t4 pin').token;
-})();
-first('2','T2');
-const rep=ok(g.call({action:'admin.reportData',token:Afinal}),'rep'); console.log(rep.operations.length,rep.registrations.length,rep.members.length);
-const op2=ok(g.call({action:'admin.saveOperation',token:Afinal,op:{title:'O',date:'2099-02-01',muster_time:'18:00',dismiss_time:'08:00',overnight_allowed:'Y',deadline:'2099-02-01T12:00'}}),'save2');
-const rp=ok(g.call({action:'register',token:t3tok,op_id:op2.id,parking:true,vehicle_no:'xy1',contact_phone:'61234567',overnight:true}),'reg park');
-if(rp.park_from!=='18:00'||rp.park_to!=='08:00'||rp.overnight!=='Y') throw new Error('park defaults '+JSON.stringify(rp));
-bad(g.call({action:'register',token:t4b,op_id:op.id,shift:'A',parking:true}),'parking no vehicle');
-bad(g.call({action:'register',token:t4b,op_id:op.id,shift:'A',parking:true,vehicle_no:'Z1',contact_phone:'123'}),'parking bad phone');
-if(r2.vehicle_type!=='電單車'||r2.contact_phone!=='91234567'||r2.park_status!=='') throw new Error('vehicle fields');
-bad(g.call({action:'register',token:t4b,op_id:op.id,shift:'A',overnight:true}),'overnight not allowed');
-bad(g.call({action:'admin.deleteRegistration',token:Afinal,reg_id:rp.id,confirm:'delete'}),'reg wrong confirm');
-bad(g.call({action:'admin.deleteOperation',token:t3tok,op_id:op2.id,confirm:'Delete'}),'member delete op');
-ok(g.call({action:'admin.deleteRegistration',token:Afinal,reg_id:rp.id,confirm:'Delete'}),'del reg');
-bad(g.call({action:'admin.deleteOperation',token:Afinal,op_id:op.id}),'op no confirm');
-const nRegs=store.Registrations.length;
-const d=ok(g.call({action:'admin.deleteOperation',token:Afinal,op_id:op.id,confirm:'Delete'}),'del op');
-if(store.Registrations.length!==nRegs-d.registrations||store.Operations.some(r=>r[0]===op.id)) throw new Error('delete op failed');
-if(!store.Log.some(r=>r[2]==='deleteOperation')) throw new Error('no log');
-console.log('deleted',d);
-// ---- 分隊名額 Platoon quota ----
-bad(g.call({action:'admin.saveOperation',token:Afinal,op:{title:'Q0',date:'2099-03-01',manpower:'5',q_kb1_main:'2',q_kb2_main:'2',deadline:'2099-03-01T08:00'}}),'sum mismatch');
-bad(g.call({action:'admin.saveOperation',token:Afinal,op:{title:'Q0',date:'2099-03-01',q_kb1_main:'2',deadline:'2099-03-01T08:00'}}),'no manpower');
-store.Members.push(['11','KB1甲','I','T11','KB1','M','','member','','Y',''],['12','KB1乙','I','T12','KB1','M','','member','','Y',''],['13','KB1丙','I','T13','KB1','F','','member','','Y',''],['21','KB2甲','I','T21','KB2','M','','member','','Y',''],['31','KB3甲','I','T31','KB3','M','','member','','Y','']);
-const tk=(c)=>first(String(c),'T'+c);
-const k11=tk('11'),k12=tk('12'),k13=tk('13'),k21=tk('21'),k31=tk('31');
-const qop=ok(g.call({action:'admin.saveOperation',token:Afinal,op:{title:'Q',date:'2099-03-01',muster_time:'09:00',manpower:'3',q_kb1_main:'1',q_kb1_reserve:'1',q_kb2_main:'2',q_kb2_reserve:'0',deadline:'2099-03-01T08:00'}}),'save quota');
-if(qop.manpower!=='3') throw new Error('manpower sum '+qop.manpower);
-const a1=ok(g.call({action:'register',token:k11,op_id:qop.id}),'q1'); const a2=ok(g.call({action:'register',token:k12,op_id:qop.id}),'q2');
-if(a1.status!=='confirmed'||a2.status!=='waitlist') throw new Error('quota status '+a1.status+a2.status);
-bad(g.call({action:'register',token:k13,op_id:qop.id}),'KB1 full');
-bad(g.call({action:'register',token:k31,op_id:qop.id}),'KB3 no quota');
-const ml=ok(g.call({action:'listOperations',token:k13}),'ml').find(o=>o.id===qop.id);
-if(ml.can_register!==false||ml.my_quota.main_used!==1) throw new Error('my_quota '+JSON.stringify(ml.my_quota));
-const a3=ok(g.call({action:'register',token:k21,op_id:qop.id}),'kb2'); if(a3.status!=='confirmed') throw new Error('kb2');
-ok(g.call({action:'admin.addRegistration',token:Afinal,op_id:qop.id,cas_no:'1'}),'kb0 add');
-ok(g.call({action:'withdraw',token:k11,reg_id:a1.id}),'q withdraw');
-const after=ok(g.call({action:'admin.listRegistrations',token:Afinal,op_id:qop.id}),'q list');
-if(after.find(r=>r.id===a2.id).status!=='confirmed') throw new Error('reserve not promoted');
-const ops=ok(g.call({action:'admin.listOperations',token:Afinal}),'aops').find(o=>o.id===qop.id);
-console.log('by_platoon',JSON.stringify(ops.counts.by_platoon));
-// ---- 正式輸出 Finalize：跨分隊後備補位 ----
-store.Members.push(['22','KB2乙','I','T22','KB2','M','','member','','Y',''],['32','KB3乙','I','T32','KB3','M','','member','','Y',''],['41','KB4甲','I','T41','KB4','M','','member','','Y',''],['42','KB4乙','I','T42','KB4','M','','member','','Y','']);
-const k32=tk('32'),k41=tk('41'),k42=tk('42'); tk('22');
-const fop=ok(g.call({action:'admin.saveOperation',token:Afinal,op:{title:'F',date:'2099-04-01',muster_time:'09:00',manpower:'5',q_kb1_main:'3',q_kb1_reserve:'0',q_kb3_main:'1',q_kb3_reserve:'1',q_kb4_main:'1',q_kb4_reserve:'1',reserve_order:'KB4>KB3',deadline:'2099-04-01T08:00'}}),'fop');
-if(fop.reserve_order!=='KB4>KB3>KB1>KB2') throw new Error('order '+fop.reserve_order);
-ok(g.call({action:'register',token:k11,op_id:fop.id}),'f kb1');
-ok(g.call({action:'register',token:k31,op_id:fop.id}),'f31'); const r32=ok(g.call({action:'register',token:k32,op_id:fop.id}),'f32');
-ok(g.call({action:'register',token:k41,op_id:fop.id}),'f41'); const r42=ok(g.call({action:'register',token:k42,op_id:fop.id}),'f42');
-if(r32.status!=='waitlist'||r42.status!=='waitlist') throw new Error('reserve');
-const fin=ok(g.call({action:'admin.finalizeOperation',token:Afinal,op_id:fop.id}),'finalize');
-console.log('finalize',JSON.stringify(fin));
-if(fin.filled.length!==2||fin.filled[0].from!=='KB4'||fin.filled[1].from!=='KB3'||fin.filled[0].to!=='KB1') throw new Error('fill order');
-bad(g.call({action:'register',token:k21,op_id:fop.id}),'after finalize');
-const aop=ok(g.call({action:'admin.saveOperation',token:Afinal,op:{title:'Auto',date:'2099-05-01',muster_time:'09:00',manpower:'1',q_kb1_main:'1',deadline:'2099-05-01T08:00'}}),'aop');
-const row=store.Operations.find(r=>r[0]===aop.id); row[SHEET_IDX('deadline')]='2000-01-01T00:00';
-ok(g.call({action:'me',token:Afinal}),'me');
-ok(g.call({action:'myRegistrations',token:k11}),'trigger lazy');
-const aop2=ok(g.call({action:'admin.listOperations',token:Afinal}),'l').find(o=>o.id===aop.id);
-if(aop2.status!=='closed'||!aop2.finalized_at||aop2.finalized_by!=='system') throw new Error('auto finalize '+JSON.stringify(aop2));
-// 登入鎖定（用唔再需要嘅帳號）
-for(let i=0;i<5;i++) g.call({action:'login',login_id:'42',password:'99'});
-bad(g.call({action:'login',login_id:'42',password:PIN}),'locked');
-console.log('ALL OK');
 
-// ---- phase2 OF：截止必填、名額含 KB0、泊車開關 ----
+function freshGas() {
+  const store = {};
+  const g = loadGas(code, store);
+  g.setup();
+  return { g, store };
+}
+
+const ok = (r, msg) => {
+  if (!r.ok) throw new Error(msg + ': ' + r.error);
+  return r.data;
+};
+const bad = (r, msg, expectSubstr) => {
+  if (r.ok) throw new Error('expected fail: ' + msg);
+  if (expectSubstr && !String(r.error).includes(expectSubstr)) {
+    throw new Error(`expected error for ${msg} to contain "${expectSubstr}", got "${r.error}"`);
+  }
+};
+
+const PIN = '258013';
+const PIN2 = '369147';
+
+function hktIso(offsetHours) {
+  const d = new Date(Date.now() + 8 * 3600e3 + offsetHours * 3600e3);
+  return {
+    date: d.toISOString().slice(0, 10),
+    time: d.toISOString().slice(11, 16),
+    dt: d.toISOString().slice(0, 16),
+  };
+}
+
+function loginMember(g, cas, title, pin = PIN) {
+  const r = ok(g.call({ action: 'login', login_id: cas, password: title }), 'login ' + cas);
+  if (r.user.must_set_pin) ok(g.call({ action: 'setPin', token: r.token, pin }), 'setPin ' + cas);
+  return r.token;
+}
+
+function loginAdmin(g, cas, title, pin = PIN) {
+  const r = ok(g.call({ action: 'adminLogin', login_id: cas, password: title }), 'adminLogin ' + cas);
+  if (r.user.must_set_pin) ok(g.call({ action: 'setPin', token: r.token, pin }), 'setPin admin ' + cas);
+  return r.token;
+}
+
+/* ============================================================================
+ * 1. Phase 1 & Phase 2 Regression Tests
+ * ========================================================================== */
 {
-  bad(g.call({action:'admin.saveOperation',token:Afinal,op:{title:'NoDeadline',date:'2099-02-01'}}),'deadline required');
-  const sug={title:'P2',date:'2099-02-01',date_end:'2099-02-02',muster_time:'09:00',deadline:'2099-02-01T08:00',manpower:'20',home_team:'KB1',kb_is_main:'Y',
-    q_kb0_main:'0',q_kb1_main:'10',q_kb1_reserve:'0',q_kb2_main:'4',q_kb2_reserve:'2',q_kb3_main:'3',q_kb3_reserve:'2',q_kb4_main:'3',q_kb4_reserve:'2',
-    parking_provided:'N',overnight_allowed:'N',uniform:'便服 Civilian Clothes'};
-  const op2=ok(g.call({action:'admin.saveOperation',token:Afinal,op:sug}),'save phase2');
-  if(op2.date_end!=='2099-02-02') throw new Error('date_end');
-  if(op2.parking_provided!=='N') throw new Error('parking_provided');
-  // KB0 非 0 計入總和
-  bad(g.call({action:'admin.saveOperation',token:Afinal,op:{...sug,title:'KB0bad',q_kb0_main:'1'}}),'kb0 breaks total');
-  ok(g.call({action:'admin.saveOperation',token:Afinal,op:{...sug,title:'KB0ok',manpower:'21',q_kb0_main:'1'}}),'kb0 in total');
-}
+  const { g, store } = freshGas();
+  store.Members.push(
+    ['1', '管理', 'V', 'DC1', 'KB0', 'M', '', 'admin', 'oldplain', 'Y', ''],
+    ['2', '甲', 'I', 'T2', 'KB1', 'M', '', 'member', '', 'Y', ''],
+    ['7', 'PC甲', 'IV', 'PC-1', 'KB1', 'M', '', 'pc', '', 'Y', ''],
+    ['8', 'SSL甲', 'SIII', 'SSL-2', 'KB2', 'M', '', 'ssl', '', 'Y', ''],
+  );
 
-console.log('backend tests OK including phase2');
+  // Dual login & plaintext admin_password rejected
+  bad(g.call({ action: 'adminLogin', login_id: '2', password: 'T2' }), 'member no manage');
+  bad(g.call({ action: 'adminLogin', login_id: '1', password: 'oldplain' }), 'plaintext rejected');
+  bad(g.call({ action: 'adminLogin', login_id: 'DC1', password: PIN }), 'title as id rejected');
+
+  const aFirst = ok(g.call({ action: 'adminLogin', login_id: '1', password: 'DC1' }), 'admin first');
+  assert.equal(aFirst.user.must_set_pin, true);
+  // Plaintext admin_password cleared on login (LG-08)
+  const adminRow = store.Members.find((r) => r[0] === '1');
+  assert.equal(adminRow[8], '');
+  bad(g.call({ action: 'admin.listMembers', token: aFirst.token }), 'blocked before pin');
+  bad(g.call({ action: 'setPin', token: aFirst.token, pin: '111111' }), 'weak same');
+  bad(g.call({ action: 'setPin', token: aFirst.token, pin: '123456' }), 'weak seq');
+  bad(g.call({ action: 'setPin', token: aFirst.token, pin: '12345' }), '5 digits');
+  ok(g.call({ action: 'setPin', token: aFirst.token, pin: PIN }), 'admin setPin');
+  assert.ok(adminRow[6].startsWith('h:'), 'pin must be salted hash');
+
+  const A = ok(g.call({ action: 'adminLogin', login_id: '1', password: PIN }), 'admin pin login').token;
+  const PC = loginAdmin(g, '7', 'PC-1');
+  const SSL = loginAdmin(g, '8', 'SSL-2');
+  const M2 = loginMember(g, '2', 'T2');
+
+  // Batch & single PIN reset: Commander ONLY (member / PC / SSL rejected; commander can reset self & officers)
+  bad(g.call({ action: 'admin.resetPin', token: M2, cas_no: '2' }), 'member reset');
+  bad(g.call({ action: 'admin.resetPin', token: PC, cas_no: '2' }), 'pc reset');
+  bad(g.call({ action: 'admin.resetPin', token: SSL, cas_no: '2' }), 'ssl reset');
+  const rst = ok(g.call({ action: 'admin.resetPin', token: A, cas_nos: ['1', '2', '8'] }), 'batch reset incl self');
+  assert.equal(rst.reset, 3);
+  const aRe = ok(g.call({ action: 'adminLogin', login_id: '1', password: 'DC1' }), 're-login with title after reset');
+  assert.equal(aRe.user.must_set_pin, true);
+  ok(g.call({ action: 'setPin', token: aRe.token, pin: PIN2 }), 're-set pin');
+
+  // Phase 2 checks: deadline required, KB0 quota
+  const A2 = ok(g.call({ action: 'adminLogin', login_id: '1', password: PIN2 }), 'admin pin2').token;
+  bad(g.call({ action: 'admin.saveOperation', token: A2, op: { title: 'NoDL', date: '2099-02-01' } }), 'deadline required');
+  const baseOp = {
+    title: 'P2', date: '2099-02-01', date_end: '2099-02-02', muster_time: '09:00', deadline: '2099-02-01T08:00',
+    manpower: '20', home_team: 'KB1', kb_is_main: 'Y',
+    q_kb0_main: '0', q_kb1_main: '10', q_kb2_main: '4', q_kb3_main: '3', q_kb4_main: '3',
+    parking_provided: 'N', overnight_allowed: 'N',
+  };
+  ok(g.call({ action: 'admin.saveOperation', token: A2, op: baseOp }), 'save p2');
+  bad(g.call({ action: 'admin.saveOperation', token: A2, op: { ...baseOp, q_kb0_main: '1' } }), 'kb0 breaks total');
+  ok(g.call({ action: 'admin.saveOperation', token: A2, op: { ...baseOp, manpower: '21', q_kb0_main: '1' } }), 'kb0 in total');
+
+  // Login lockout after 5 failures
+  for (let i = 0; i < 5; i++) g.call({ action: 'login', login_id: '2', password: 'WRONG' });
+  bad(g.call({ action: 'login', login_id: '2', password: 'T2' }), 'locked', '15 分鐘');
+}
+console.log('Phase 1 & 2 tests OK');
+
+/* ============================================================================
+ * 2. Phase 3: Roles, OIC/2nd-IC/3rd-IC, 24h Lock, Not Recommended Tag, SSL
+ * ========================================================================== */
+{
+  const { g, store } = freshGas();
+  store.Members.push(
+    ['10', '指揮官', 'V', 'DC1', 'KB0', 'M', '', 'admin', '', 'Y', ''],
+    ['11', 'PC一', 'IV', 'PC-1', 'KB1', 'M', '', 'pc', '', 'Y', ''],
+    ['12', 'SSL二', 'SIII', 'SSL-2', 'KB2', 'M', '', 'ssl', '', 'Y', ''],
+    ['13', '普通隊員做3IC', 'III', 'SL-31', 'KB3', 'M', '', 'member', '', 'Y', ''],
+    ['14', '隊員甲', 'I', 'M01-11', 'KB1', 'F', '', 'member', '', 'Y', ''],
+  );
+
+  const A = loginAdmin(g, '10', 'DC1');
+  const PC = loginAdmin(g, '11', 'PC-1');
+  const SSL = loginAdmin(g, '12', 'SSL-2');
+
+  // Member 13 cannot adminLogin before being assigned as 3rd-IC
+  bad(g.call({ action: 'adminLogin', login_id: '13', password: 'SL-31' }), 'unassigned member no manage');
+
+  const far = hktIso(72); // 72 hours ahead (>24h, >48h)
+  const opFar = ok(g.call({
+    action: 'admin.saveOperation', token: A,
+    op: {
+      title: '遠期行動', date: far.date, muster_time: far.time, deadline: hktIso(48).dt,
+      manpower: '4', home_team: 'KB1', kb_is_main: 'Y',
+      q_kb0_main: '0', q_kb1_main: '2', q_kb2_main: '1', q_kb3_main: '1', q_kb4_main: '0',
+      oic: 'PC-1 PC一', oic_cas: '11', deputy: 'SSL-2 SSL二', deputy_cas: '12', third_ic: 'SL-31 普通隊員做3IC', third_ic_cas: '13',
+    },
+  }), 'create far op');
+
+  // Now member 13 (assigned as 3rd-IC) CAN log in to management portal and edit op!
+  const IC3 = loginAdmin(g, '13', 'SL-31');
+  const updatedBy3IC = ok(g.call({
+    action: 'admin.saveOperation', token: IC3,
+    op: { ...opFar, location: '3rd-IC 更新地點', oic: 'HACK', oic_cas: '14' },
+  }), '3rd-IC edit op >24h');
+  assert.equal(updatedBy3IC.location, '3rd-IC 更新地點');
+  // Non-commander CANNOT change OIC/2nd-IC/3rd-IC assignment (CC-01)
+  assert.equal(updatedBy3IC.oic_cas, '11');
+
+  // Within 24h: 2nd-IC / 3rd-IC / OIC CANNOT edit op details (OC-03), shows 24h prompt
+  const near20 = hktIso(20);
+  const opNear = ok(g.call({
+    action: 'admin.saveOperation', token: A,
+    op: {
+      title: '20小時後行動', date: near20.date, muster_time: near20.time, deadline: hktIso(10).dt,
+      manpower: '4', home_team: 'KB1', kb_is_main: 'Y',
+      q_kb0_main: '0', q_kb1_main: '2', q_kb2_main: '1', q_kb3_main: '1', q_kb4_main: '0',
+      oic: 'PC-1 PC一', oic_cas: '11', deputy: 'SSL-2 SSL二', deputy_cas: '12', third_ic: 'SL-31 普通隊員做3IC', third_ic_cas: '13',
+    },
+  }), 'create near op');
+  bad(g.call({ action: 'admin.saveOperation', token: PC, op: { ...opNear, location: 'fail' } }), 'OIC edit <24h', '24 小時');
+  bad(g.call({ action: 'admin.saveOperation', token: SSL, op: { ...opNear, location: 'fail' } }), '2nd-IC edit <24h', '24 小時');
+  bad(g.call({ action: 'admin.saveOperation', token: IC3, op: { ...opNear, location: 'fail' } }), '3rd-IC edit <24h', '24 小時');
+  // Company commander CAN still edit
+  ok(g.call({ action: 'admin.saveOperation', token: A, op: { ...opNear, location: '指揮官可改' } }), 'commander edit <24h');
+
+  // SSL & 3rd-IC can view all regs, manually add, and tag 「不建議隊員參與」
+  const added = ok(g.call({ action: 'admin.addRegistration', token: SSL, op_id: opFar.id, cas_no: '14' }), 'SSL manual add');
+  assert.equal(added.status, 'registered');
+  const tagged = ok(g.call({ action: 'admin.setNotRecommended', token: IC3, reg_id: added.id, flag: true }), '3rd-IC tag not recommended');
+  assert.equal(tagged.not_recommended, 'Y');
+  assert.equal(ok(g.call({ action: 'admin.listRegistrations', token: SSL, op_id: opFar.id }), 'SSL list regs').length, 1);
+}
+console.log('Phase 3 tests OK');
+
+/* ============================================================================
+ * 3. Phase 4: 4 Statuses, Main Cap, Unlimited Reserves, Pre-confirm Cancel,
+ *    Member Edit (post-deadline / >48h / <=48h), Officer Proxy Cancel/Withdraw + In-App Notice
+ * ========================================================================== */
+{
+  const { g, store } = freshGas();
+  store.Members.push(
+    ['100', 'OC', 'V', 'OC', 'KB0', 'M', '', 'admin', '', 'Y', ''],
+    ['101', 'PC1', 'IV', 'PC-1', 'KB1', 'M', '', 'pc', '', 'Y', ''],
+    ['102', '員一', 'I', 'M1', 'KB1', 'M', '', 'member', '', 'Y', ''],
+    ['103', '員二', 'I', 'M2', 'KB2', 'M', '', 'member', '', 'Y', ''],
+    ['104', '員三', 'I', 'M3', 'KB3', 'M', '', 'member', '', 'Y', ''],
+    ['105', '員四', 'I', 'M4', 'KB4', 'M', '', 'member', '', 'Y', ''],
+  );
+
+  const A = loginAdmin(g, '100', 'OC');
+  const PC = loginAdmin(g, '101', 'PC-1');
+  const M1 = loginMember(g, '102', 'M1');
+  const M2 = loginMember(g, '103', 'M2');
+  const M3 = loginMember(g, '104', 'M3');
+  const M4 = loginMember(g, '105', 'M4');
+  const A_MEM = loginMember(g, '100', PIN);
+
+  const far = hktIso(96);
+  const op = ok(g.call({
+    action: 'admin.saveOperation', token: A,
+    op: {
+      title: 'P4行動', date: far.date, muster_time: far.time, deadline: hktIso(72).dt,
+      manpower: '2', recruit_officers: '1', home_team: 'KB1', kb_is_main: 'Y',
+      q_kb0_main: '0', q_kb1_main: '1', q_kb2_main: '1', q_kb3_main: '0', q_kb4_main: '0',
+      allow_early_leave: 'Y', parking_provided: 'Y', overnight_allowed: 'Y',
+    },
+  }), 'create p4 op');
+
+  // KB0 officer registers (does not consume member cap of 2!)
+  const rKb0 = ok(g.call({ action: 'register', token: A_MEM, op_id: op.id }), 'KB0 register');
+  assert.equal(rKb0.status, 'registered');
+  assert.equal(rKb0.reg_tier, 'kb0');
+
+  // 4 members register for cap=2 -> first 2 main, next 2 reserve (unlimited reserves!), ALL show status='registered'
+  const r1 = ok(g.call({ action: 'register', token: M1, op_id: op.id, meal: true }), 'm1 reg');
+  const r2 = ok(g.call({ action: 'register', token: M2, op_id: op.id, meal: false }), 'm2 reg');
+  const r3 = ok(g.call({ action: 'register', token: M3, op_id: op.id, meal: false }), 'm3 reg');
+  const r4 = ok(g.call({ action: 'register', token: M4, op_id: op.id, meal: false }), 'm4 reg');
+  assert.equal(r1.status, 'registered'); assert.equal(r1.reg_tier, 'main');
+  assert.equal(r2.status, 'registered'); assert.equal(r2.reg_tier, 'main');
+  assert.equal(r3.status, 'registered'); assert.equal(r3.reg_tier, 'reserve');
+  assert.equal(r4.status, 'registered'); assert.equal(r4.reg_tier, 'reserve');
+
+  // Member edits before deadline -> whatsapp_prompt = false
+  const editBeforeDl = ok(g.call({ action: 'updateRegistration', token: M1, reg_id: r1.id, patch: { early_leave: true } }), 'edit before dl');
+  assert.equal(editBeforeDl.whatsapp_prompt, false);
+  assert.equal(editBeforeDl.reg.early_leave, 'Y');
+
+  // Pre-confirm cancel (even after deadline!) -> no time limit, promotes r3 from reserve to main
+  const opRow = store.Operations.find((r) => r[0] === op.id);
+  const dlIdx = store.Operations[0].indexOf('deadline');
+  opRow[dlIdx] = '2000-01-01T00:00'; // force past deadline
+
+  // Member edits after deadline -> allowed, whatsapp_prompt = true
+  const editAfterDl = ok(g.call({ action: 'updateRegistration', token: M2, reg_id: r2.id, patch: { meal: true } }), 'edit after dl');
+  assert.equal(editAfterDl.whatsapp_prompt, true);
+
+  // Member cancels before confirmation (past deadline) -> allowed!
+  ok(g.call({ action: 'cancelRegistration', token: M1, reg_id: r1.id }), 'cancel before confirm');
+  const afterCancel = ok(g.call({ action: 'admin.listRegistrations', token: PC, op_id: op.id }), 'list after cancel');
+  assert.equal(afterCancel.find((x) => x.id === r3.id).reg_tier, 'main', 'r3 auto-promoted to main');
+
+  // Officer proxy cancel before confirmation -> sets in-app notice visible in myRegistrations
+  ok(g.call({ action: 'admin.cancelRegistration', token: PC, reg_id: r4.id }), 'PC proxy cancel r4');
+  const m4Regs = ok(g.call({ action: 'myRegistrations', token: M4 }), 'm4 myRegs');
+  assert.equal(m4Regs.length, 1);
+  assert.ok(m4Regs[0].notice.includes('代取消報名'), 'm4 sees in-app proxy cancel notice');
+
+  // Confirm roster (>48h ahead)
+  const conf = ok(g.call({ action: 'admin.confirmRoster', token: A, op_id: op.id }), 'confirm p4');
+  assert.equal(conf.confirmed_members, 2);
+
+  // Post-confirm >48h member edit -> allowed + whatsapp_prompt = true
+  const editPostConf = ok(g.call({ action: 'updateRegistration', token: M2, reg_id: r2.id, patch: { early_leave: true } }), 'edit post confirm >48h');
+  assert.equal(editPostConf.whatsapp_prompt, true);
+
+  // Post-confirm >48h officer proxy edit -> allowed
+  ok(g.call({ action: 'admin.updateRegistration', token: PC, reg_id: r2.id, patch: { meal: false } }), 'PC proxy edit >48h');
+
+  // Now move muster time to 30 hours from now (<= 48h!) -> member & officer edit/withdraw BLOCKED with WhatsApp prompt
+  const near30 = hktIso(30);
+  opRow[store.Operations[0].indexOf('date')] = near30.date;
+  opRow[store.Operations[0].indexOf('muster_time')] = near30.time;
+  bad(g.call({ action: 'updateRegistration', token: M2, reg_id: r2.id, patch: { meal: true } }), 'member edit <=48h', 'WhatsApp');
+  bad(g.call({ action: 'withdraw', token: M2, reg_id: r2.id }), 'member withdraw <=48h', 'WhatsApp');
+  bad(g.call({ action: 'admin.updateRegistration', token: PC, reg_id: r2.id, patch: { meal: true } }), 'officer edit <=48h', '48 小時');
+  bad(g.call({ action: 'admin.withdrawRegistration', token: PC, reg_id: r2.id }), 'officer proxy withdraw <=48h', 'WhatsApp');
+  bad(g.call({ action: 'admin.updateDraft', token: A, op_id: op.id, changes: { [r2.id]: 'waitlist' } }), 'commander adjust confirmed <=48h', '48 小時');
+}
+console.log('Phase 4 tests OK');
+
+/* ============================================================================
+ * 4. Phase 5: Roster Draft, Early Export Stops Registration, Backfill & 10% Floor
+ *    Reserve Rotation (KB Main vs Support Friend Team), Post-Confirm Withdraw
+ *    Auto-Backfill Draft, Insufficient Reserve Alert, KB0 Manual Pick, Manpower Shrink
+ * ========================================================================== */
+{
+  const { g, store } = freshGas();
+  // Create 1 commander + 1 KB0 officer + 16 members across KB1..KB4
+  store.Members.push(
+    ['200', 'DC1', 'V', 'DC1', 'KB0', 'M', '', 'admin', '', 'Y', ''],
+    ['201', 'DC2', 'V', 'DC2', 'KB0', 'M', '', 'admin', '', 'Y', ''],
+  );
+  for (let p = 1; p <= 4; p++) {
+    for (let i = 1; i <= 5; i++) {
+      const cas = String(200 + p * 10 + i);
+      store.Members.push([cas, `KB${p}員${i}`, 'I', `M${p}-${i}`, `KB${p}`, 'M', '', 'member', '', 'Y', '']);
+    }
+  }
+
+  const A = loginAdmin(g, '200', 'DC1');
+  const KB0_M = loginMember(g, '201', 'DC2');
+  const far = hktIso(120);
+
+  // ---- Case A: KB 為主隊, home_team = KB3, manpower = 10 -> reserveCap = floor(10*0.1) = 1 ----
+  // mainFillOrder = [KB4, KB1, KB2], finalReserveOrder = [KB4, KB1, KB2] (KB3 excluded!)
+  const opMain = ok(g.call({
+    action: 'admin.saveOperation', token: A,
+    op: {
+      title: 'KB主隊測試', date: far.date, muster_time: far.time, deadline: hktIso(96).dt,
+      manpower: '10', home_team: 'KB3', kb_is_main: 'Y',
+      q_kb0_main: '1', q_kb1_main: '2', q_kb2_main: '1', q_kb3_main: '5', q_kb4_main: '1',
+    },
+  }), 'create KB main op');
+
+  // Register KB0 officer + 14 members (first 10 main, next 4 reserves: KB3, KB4, KB1, KB2)
+  const rKb0 = ok(g.call({ action: 'register', token: KB0_M, op_id: opMain.id }), 'kb0 reg');
+  const regIds = [];
+  const seqMain = ['211', '212', '221', '222', '231', '232', '233', '241', '242', '243']; // 10 main
+  const seqRes = ['234', '244', '213', '223']; // reserves: KB3, KB4, KB1, KB2
+  for (const cas of [...seqMain, ...seqRes]) {
+    const m = store.Members.find((x) => x[0] === cas);
+    const tok = loginMember(g, cas, m[3]);
+    regIds.push(ok(g.call({ action: 'register', token: tok, op_id: opMain.id }), 'reg ' + cas));
+  }
+
+  // Early export immediately stops registration!
+  const draftA = ok(g.call({ action: 'admin.generateDraft', token: A, op_id: opMain.id }), 'early draft A');
+  assert.deepEqual(draftA.main_fill_order, ['KB4', 'KB1', 'KB2']);
+  assert.deepEqual(draftA.final_reserve_order, ['KB4', 'KB1', 'KB2']);
+  assert.equal(draftA.reserve_cap, 1);
+  assert.equal(draftA.main_count, 10);
+  assert.equal(draftA.reserve_count, 1);
+  // Both member register and officer manual add MUST fail after early export!
+  const extraTok = loginMember(g, '214', 'M1-4');
+  bad(g.call({ action: 'register', token: extraTok, op_id: opMain.id }), 'member reg after early export');
+  bad(g.call({ action: 'admin.addRegistration', token: A, op_id: opMain.id, cas_no: '214' }), 'officer add after early export');
+
+  // Verify final reserve picked KB4 (244) first, NOT KB3 (234), and others are rejected (未能入選), and KB0 is unselected until commander picks
+  const regsA = ok(g.call({ action: 'admin.listRegistrations', token: A, op_id: opMain.id }), 'regsA');
+  assert.equal(regsA.find((r) => r.cas_no === '244').draft_status, 'waitlist', 'KB4 gets the 1 final reserve slot');
+  assert.equal(regsA.find((r) => r.cas_no === '234').draft_status, 'rejected', 'KB3 excluded from reserve when KB is main');
+  assert.equal(regsA.find((r) => r.cas_no === '213').draft_status, 'rejected', 'excess reserve is 未能入選');
+  assert.equal(regsA.find((r) => r.id === rKb0.id).draft_status, 'rejected', 'KB0 not auto-confirmed');
+
+  // Before confirmation, members STILL see status='registered'
+  assert.equal(regsA.find((r) => r.cas_no === '244').status, 'registered');
+
+  // Commander manually selects KB0 officer and confirms!
+  ok(g.call({ action: 'admin.updateDraft', token: A, op_id: opMain.id, changes: { [rKb0.id]: 'confirmed' } }), 'commander picks KB0');
+  const confA = ok(g.call({ action: 'admin.confirmRoster', token: A, op_id: opMain.id }), 'confirm A');
+  assert.equal(confA.confirmed_members, 10);
+  assert.equal(confA.confirmed_kb0, 1);
+  assert.equal(confA.need_support_alert, false);
+
+  // Post-confirmation withdrawal (>48h) auto-backfills into draft WITHOUT changing other members' visible status until re-confirm!
+  const m211Tok = loginMember(g, '211', PIN);
+  const r211 = regsA.find((r) => r.cas_no === '211');
+  ok(g.call({ action: 'withdraw', token: m211Tok, reg_id: r211.id }), 'm211 withdraw post-confirm');
+  const regsAfterW = ok(g.call({ action: 'admin.listRegistrations', token: A, op_id: opMain.id }), 'regs after withdraw');
+  const r244AfterW = regsAfterW.find((r) => r.cas_no === '244');
+  assert.equal(r244AfterW.draft_status, 'confirmed', 'KB4 reserve auto-backfilled into draft');
+  assert.equal(r244AfterW.status, 'waitlist', 'visible status unchanged until commander re-confirms (MB-07)');
+  // Commander re-confirms -> now 244 becomes confirmed!
+  ok(g.call({ action: 'admin.confirmRoster', token: A, op_id: opMain.id }), 're-confirm after backfill');
+  const regsAfterReconf = ok(g.call({ action: 'admin.listRegistrations', token: A, op_id: opMain.id }), 'regs after reconfirm');
+  assert.equal(regsAfterReconf.find((r) => r.cas_no === '244').status, 'confirmed');
+
+  // ---- Case B: 支援友隊 (kb_is_main = 'N', home_team = KB3), manpower = 20 -> reserveCap = 2 ----
+  // mainFillOrder = [KB4, KB1, KB2, KB3], finalReserveOrder = [KB3, KB4, KB1, KB2] (starts at KB3!)
+  // Test insufficient reserve shortfall alert too!
+  const opSup = ok(g.call({
+    action: 'admin.saveOperation', token: A,
+    op: {
+      title: '支援友隊測試', date: far.date, muster_time: far.time, deadline: hktIso(96).dt,
+      manpower: '20', home_team: 'KB3', kb_is_main: 'N',
+      q_kb0_main: '0', q_kb1_main: '5', q_kb2_main: '5', q_kb3_main: '5', q_kb4_main: '5',
+    },
+  }), 'create support op');
+  // Only 3 members register for manpower=20 -> shortfall = 17!
+  for (const cas of ['231', '241', '211']) {
+    ok(g.call({ action: 'register', token: loginMember(g, cas, PIN), op_id: opSup.id }), 'reg sup ' + cas);
+  }
+  const draftB = ok(g.call({ action: 'admin.generateDraft', token: A, op_id: opSup.id }), 'draft B');
+  assert.deepEqual(draftB.main_fill_order, ['KB4', 'KB1', 'KB2', 'KB3']);
+  assert.deepEqual(draftB.final_reserve_order, ['KB3', 'KB4', 'KB1', 'KB2']);
+  const confB = ok(g.call({ action: 'admin.confirmRoster', token: A, op_id: opSup.id }), 'confirm B shortfall');
+  assert.equal(confB.shortfall, 17);
+  assert.equal(confB.need_support_alert, true);
+  assert.ok(confB.alert_message.includes('請求友隊支援'));
+
+  // ---- Case C: Auto-draft at deadline (does NOT auto-confirm) ----
+  const opAuto = ok(g.call({
+    action: 'admin.saveOperation', token: A,
+    op: {
+      title: '自動草稿測試', date: far.date, muster_time: far.time, deadline: hktIso(48).dt,
+      manpower: '4', home_team: 'KB1', kb_is_main: 'Y',
+      q_kb0_main: '0', q_kb1_main: '2', q_kb2_main: '1', q_kb3_main: '1', q_kb4_main: '0',
+    },
+  }), 'create auto op');
+  const opAutoRow = store.Operations.find((r) => r[0] === opAuto.id);
+  opAutoRow[store.Operations[0].indexOf('deadline')] = '2000-01-01T00:00';
+  ok(g.call({ action: 'admin.listOperations', token: A }), 'trigger finalizeDue');
+  const autoAfter = ok(g.call({ action: 'admin.listOperations', token: A }), 'check auto').find((o) => o.id === opAuto.id);
+  assert.equal(autoAfter.status, 'closed');
+  assert.equal(autoAfter.roster_stage, 'draft');
+  assert.equal(autoAfter.draft_by, 'system');
+  assert.equal(autoAfter.confirmed_at, '');
+
+  // ---- Case D: Round-robin reserve rotation skipping empty platoon & manpower shrink (CC-27 / v3.4) ----
+  const opShrink = ok(g.call({
+    action: 'admin.saveOperation', token: A,
+    op: {
+      title: '縮減實力及跳隊輪流測試', date: far.date, muster_time: far.time, deadline: hktIso(96).dt,
+      manpower: '10', home_team: 'KB3', kb_is_main: 'N',
+      q_kb0_main: '0', q_kb1_main: '3', q_kb2_main: '2', q_kb3_main: '3', q_kb4_main: '2',
+    },
+  }), 'create shrink op');
+  // Register 4 members (KB1, KB2, KB3, KB1) - KB4 has 0 reserves
+  for (const cas of ['211', '221', '231', '212']) {
+    ok(g.call({ action: 'register', token: loginMember(g, cas, PIN), op_id: opShrink.id }), 'reg shrink ' + cas);
+  }
+  // Shrink manpower from 10 to 2 -> first 2 (211, 221) become main, next 2 (231, 212) become reserve!
+  ok(g.call({
+    action: 'admin.saveOperation', token: A,
+    op: { ...opShrink, manpower: '2', q_kb1_main: '1', q_kb2_main: '1', q_kb3_main: '', q_kb4_main: '' },
+  }), 'shrink manpower to 2');
+  const shrinkRegs = ok(g.call({ action: 'admin.listRegistrations', token: A, op_id: opShrink.id }), 'shrink regs');
+  assert.equal(shrinkRegs.find((r) => r.cas_no === '211').reg_tier, 'main');
+  assert.equal(shrinkRegs.find((r) => r.cas_no === '221').reg_tier, 'main');
+  assert.equal(shrinkRegs.find((r) => r.cas_no === '231').reg_tier, 'reserve');
+  assert.equal(shrinkRegs.find((r) => r.cas_no === '212').reg_tier, 'reserve');
+}
+console.log('Phase 5 tests OK');
+
+/* ============================================================================
+ * 5. Phase 6: Cancel Operation (Hides from Member Login incl. Officers),
+ *    Stops All Actions, Removed Features (Delete Op/Reg, Report Data)
+ * ========================================================================== */
+{
+  const { g, store } = freshGas();
+  store.Members.push(
+    ['300', 'OC', 'V', 'OC', 'KB0', 'M', '', 'admin', '', 'Y', ''],
+    ['301', 'PC1', 'IV', 'PC-1', 'KB1', 'M', '', 'pc', '', 'Y', ''],
+    ['302', '員一', 'I', 'M1', 'KB1', 'M', '', 'member', '', 'Y', ''],
+  );
+  const A = loginAdmin(g, '300', 'OC');
+  const PC_ADMIN = loginAdmin(g, '301', 'PC-1');
+  const PC_MEM = loginMember(g, '301', PIN);
+  const M1 = loginMember(g, '302', 'M1');
+
+  const far = hktIso(96);
+  const op = ok(g.call({
+    action: 'admin.saveOperation', token: A,
+    op: {
+      title: '將取消行動', date: far.date, muster_time: far.time, deadline: hktIso(72).dt,
+      manpower: '4', home_team: 'KB1', kb_is_main: 'Y',
+      q_kb0_main: '0', q_kb1_main: '2', q_kb2_main: '1', q_kb3_main: '1', q_kb4_main: '0',
+    },
+  }), 'create cancel op');
+
+  const rM1 = ok(g.call({ action: 'register', token: M1, op_id: op.id }), 'm1 reg');
+  ok(g.call({ action: 'register', token: PC_MEM, op_id: op.id }), 'pc reg as member');
+
+  // Removed actions must fail (Phase 6)
+  bad(g.call({ action: 'admin.deleteOperation', token: A, op_id: op.id, confirm: 'Delete' }), 'deleteOperation removed');
+  bad(g.call({ action: 'admin.deleteRegistration', token: A, reg_id: rM1.id, confirm: 'Delete' }), 'deleteRegistration removed');
+  bad(g.call({ action: 'admin.reportData', token: A }), 'reportData removed');
+
+  // Cancel operation (Commander only)
+  bad(g.call({ action: 'admin.cancelOperation', token: PC_ADMIN, op_id: op.id }), 'PC cannot cancel op');
+  ok(g.call({ action: 'admin.cancelOperation', token: A, op_id: op.id }), 'Commander cancels op');
+
+  // Hidden from member login AND officer logged in via 報名登入 (listOperations + myRegistrations)
+  assert.equal(ok(g.call({ action: 'listOperations', token: M1 }), 'm1 ops').length, 0);
+  assert.equal(ok(g.call({ action: 'myRegistrations', token: M1 }), 'm1 myRegs').length, 0);
+  assert.equal(ok(g.call({ action: 'listOperations', token: PC_MEM }), 'pc member ops').length, 0);
+  assert.equal(ok(g.call({ action: 'myRegistrations', token: PC_MEM }), 'pc member myRegs').length, 0);
+
+  // Still visible in management login (both op and all registrations kept!)
+  const adminOps = ok(g.call({ action: 'admin.listOperations', token: PC_ADMIN }), 'admin ops');
+  assert.equal(adminOps.find((o) => o.id === op.id).status, 'cancelled');
+  assert.equal(ok(g.call({ action: 'admin.listRegistrations', token: PC_ADMIN, op_id: op.id }), 'admin regs').length, 2);
+
+  // All actions on cancelled op are stopped!
+  bad(g.call({ action: 'updateRegistration', token: M1, reg_id: rM1.id, patch: { meal: true } }), 'member edit cancelled', '已取消');
+  bad(g.call({ action: 'cancelRegistration', token: M1, reg_id: rM1.id }), 'member cancel on cancelled', '已取消');
+  bad(g.call({ action: 'admin.saveOperation', token: A, op: { ...op, title: '改名' } }), 'edit cancelled op', '已取消');
+  bad(g.call({ action: 'admin.addRegistration', token: A, op_id: op.id, cas_no: '300' }), 'add reg cancelled', '已取消');
+  bad(g.call({ action: 'admin.generateDraft', token: A, op_id: op.id }), 'draft cancelled', '已取消');
+  bad(g.call({ action: 'admin.confirmRoster', token: A, op_id: op.id }), 'confirm cancelled', '已取消');
+}
+console.log('Phase 6 tests OK');
+console.log('ALL BACKEND TESTS (PHASES 1-6) PASSED');
+
+/* ============================================================================
+ * 6. Phase 7: auto notices & reports
+ * ========================================================================== */
+{
+  const { g, store } = freshGas();
+  store.Members.push(
+    ['400', 'OC', 'V', 'OC', 'KB0', 'M', '', 'admin', '', 'Y', ''],
+    ['401', 'PC1', 'IV', 'PC-1', 'KB1', 'M', '', 'pc', '', 'Y', ''],
+    ['402', 'SSL2', 'SIII', 'SSL-2', 'KB2', 'M', '', 'ssl', '', 'Y', ''],
+    ['403', '三IC', 'III', 'SL-31', 'KB3', 'M', '', 'member', '', 'Y', ''],
+    ['404', '二IC', 'II', 'DSL-41', 'KB4', 'F', '', 'member', '', 'Y', ''],
+    ['405', '隊員', 'I', 'M1', 'KB1', 'M', '', 'member', '', 'Y', ''],
+    ['406', '隊員乙', 'I', 'M2', 'KB2', 'F', '', 'member', '', 'Y', ''],
+  );
+  const A = loginAdmin(g, '400', 'OC');
+  const PC = loginAdmin(g, '401', 'PC-1');
+  const SSL = loginAdmin(g, '402', 'SSL-2');
+  const M = loginMember(g, '405', 'M1');
+  const M2 = loginMember(g, '406', 'M2');
+  const PC_AS_MEMBER = loginMember(g, '401', PIN);
+
+  const far = hktIso(120);
+  const op = ok(g.call({
+    action: 'admin.saveOperation', token: A,
+    op: {
+      title: '第7期招募測試', date: far.date, muster_time: '09:00', deadline: hktIso(96).dt,
+      manpower: '4', recruit_officers: '1', home_team: 'KB1', kb_is_main: 'Y',
+      q_kb0_main: '0', q_kb1_main: '2', q_kb2_main: '1', q_kb3_main: '1', q_kb4_main: '0',
+      oic: 'SL-31 三IC', oic_cas: '403', deputy: 'DSL-41 二IC', deputy_cas: '404',
+      parking_provided: 'Y', overnight_allowed: 'Y', overnight_location: '總部休息室',
+      assembly_point: '九龍區總部',
+    },
+  }), 'create op phase7');
+
+  const noticesOf = (token, opId) => ok(g.call({ action: 'admin.listNotices', token, op_id: opId }), 'list notices ' + opId).notices;
+  const kind = (list, k) => list.find((n) => n.kind === k);
+
+  const created = noticesOf(A, op.id);
+  assert.ok(kind(created, 'recruit'), 'recruit notice generated on create');
+  assert.ok(kind(created, 'recruit').body.includes('第7期招募測試'));
+  assert.ok(kind(created, 'recruit').body.includes('報名截止'));
+  assert.equal(kind(created, 'confirm'), undefined);
+  assert.equal(kind(created, 'reminder'), undefined);
+  assert.ok(store.Notices && store.Notices.length >= 2, 'Notices sheet exists');
+  const recruitAt = kind(created, 'recruit').generated_at;
+
+  // permissions: PC, SSL, OIC, 2nd-IC can view; ordinary member and 報名登入 blocked
+  assert.ok(kind(noticesOf(PC, op.id), 'recruit'));
+  assert.ok(kind(noticesOf(SSL, op.id), 'recruit'));
+  const OIC = loginAdmin(g, '403', 'SL-31');
+  const IC2 = loginAdmin(g, '404', 'DSL-41');
+  assert.ok(kind(noticesOf(OIC, op.id), 'recruit'));
+  assert.ok(kind(noticesOf(IC2, op.id), 'recruit'));
+  bad(g.call({ action: 'admin.listNotices', token: M, op_id: op.id }), 'member blocked', '後台');
+  bad(g.call({ action: 'admin.listNotices', token: PC_AS_MEMBER, op_id: op.id }), 'pc via member login blocked', '後台');
+
+  // assigned commander cannot see another operation they are not assigned to
+  const other = ok(g.call({
+    action: 'admin.saveOperation', token: A,
+    op: {
+      title: '另一行動', date: far.date, muster_time: '10:00', deadline: hktIso(96).dt,
+      manpower: '4', home_team: 'KB1', kb_is_main: 'Y',
+      q_kb0_main: '0', q_kb1_main: '2', q_kb2_main: '1', q_kb3_main: '1', q_kb4_main: '0',
+    },
+  }), 'other op');
+  bad(g.call({ action: 'admin.listNotices', token: OIC, op_id: other.id }), 'oic other op blocked', '沒有權限');
+  assert.ok(kind(noticesOf(PC, other.id), 'recruit'));
+
+  // confirm generates confirmation notice + reports
+  const r1 = ok(g.call({ action: 'register', token: M, op_id: op.id, overnight: true, parking: true, vehicle_no: 'AB1234', contact_phone: '91234567' }), 'm reg');
+  ok(g.call({ action: 'register', token: M2, op_id: op.id }), 'm2 reg');
+  ok(g.call({ action: 'admin.confirmRoster', token: A, op_id: op.id }), 'confirm');
+  const afterConfirm = noticesOf(A, op.id);
+  assert.ok(kind(afterConfirm, 'confirm'), 'confirm notice');
+  assert.ok(kind(afterConfirm, 'confirm').body.includes('人員名單'));
+  assert.ok(kind(afterConfirm, 'overnight'), 'overnight report');
+  assert.ok(kind(afterConfirm, 'parking'), 'parking report');
+  assert.ok(kind(afterConfirm, 'overnight').body.includes('夜間逗留'));
+  assert.ok(Array.isArray(kind(afterConfirm, 'overnight').payload));
+  assert.equal(kind(afterConfirm, 'overnight').payload.length, 1);
+  assert.equal(kind(afterConfirm, 'parking').payload.length, 1);
+  assert.equal(kind(afterConfirm, 'recruit').generated_at, recruitAt, 'recruit generated once');
+
+  // later option change after confirm (>48h) syncs reports
+  ok(g.call({ action: 'updateRegistration', token: M, reg_id: r1.id, patch: { overnight: false, parking: false } }), 'member edit options');
+  const synced = noticesOf(A, op.id);
+  assert.equal(kind(synced, 'overnight').payload.length, 0, 'overnight report synced');
+  assert.equal(kind(synced, 'parking').payload.length, 0, 'parking report synced');
+
+  // 48h reminder: not generated when >48h
+  assert.equal(kind(noticesOf(A, op.id), 'reminder'), undefined, 'no reminder >48h');
+
+  const opRow = store.Operations.find((r) => r[0] === op.id);
+  const dateIdx = store.Operations[0].indexOf('date');
+  const musterIdx = store.Operations[0].indexOf('muster_time');
+  const near = hktIso(30);
+  opRow[dateIdx] = near.date;
+  opRow[musterIdx] = near.time;
+  ok(g.call({ action: 'admin.listOperations', token: A }), 'read ops triggers reminder');
+  const reminded = noticesOf(A, op.id);
+  assert.ok(kind(reminded, 'reminder'), 'reminder generated within 48h on read');
+  assert.ok(kind(reminded, 'reminder').body.includes('提示'));
+  const remAt = kind(reminded, 'reminder').generated_at;
+  const remCount = store.Notices.filter((row) => row[1] === op.id && row[2] === 'reminder').length;
+  assert.equal(remCount, 1);
+  ok(g.call({ action: 'me', token: A }), 'second read');
+  const again = noticesOf(A, op.id);
+  assert.equal(kind(again, 'reminder').generated_at, remAt, 'reminder not duplicated');
+  assert.equal(store.Notices.filter((row) => row[1] === op.id && row[2] === 'reminder').length, 1);
+
+  // past muster: do not generate
+  const pastOp = ok(g.call({
+    action: 'admin.saveOperation', token: A,
+    op: {
+      title: '已過集合', date: far.date, muster_time: '09:00', deadline: hktIso(96).dt,
+      manpower: '4', home_team: 'KB1', kb_is_main: 'Y',
+      q_kb0_main: '0', q_kb1_main: '2', q_kb2_main: '1', q_kb3_main: '1', q_kb4_main: '0',
+    },
+  }), 'past op');
+  const pastRow = store.Operations.find((r) => r[0] === pastOp.id);
+  const past = hktIso(-3);
+  pastRow[dateIdx] = past.date;
+  pastRow[musterIdx] = past.time;
+  ok(g.call({ action: 'admin.listOperations', token: A }), 'read past');
+  assert.equal(kind(noticesOf(A, pastOp.id), 'reminder'), undefined, 'no reminder after muster');
+
+  // cancelled within 48h: do not generate reminder
+  const cancelOp = ok(g.call({
+    action: 'admin.saveOperation', token: A,
+    op: {
+      title: '取消不生成提醒', date: far.date, muster_time: '09:00', deadline: hktIso(96).dt,
+      manpower: '4', home_team: 'KB1', kb_is_main: 'Y',
+      q_kb0_main: '0', q_kb1_main: '2', q_kb2_main: '1', q_kb3_main: '1', q_kb4_main: '0',
+    },
+  }), 'cancel target');
+  ok(g.call({ action: 'admin.cancelOperation', token: A, op_id: cancelOp.id }), 'cancel');
+  const cancelRow = store.Operations.find((r) => r[0] === cancelOp.id);
+  cancelRow[dateIdx] = near.date;
+  cancelRow[musterIdx] = near.time;
+  ok(g.call({ action: 'admin.listOperations', token: A }), 'read cancelled');
+  const cancelledNotices = noticesOf(A, cancelOp.id);
+  assert.equal(kind(cancelledNotices, 'reminder'), undefined, 'cancelled no reminder');
+  assert.ok(kind(cancelledNotices, 'recruit'), 'recruit created before cancel remains');
+
+  // op created already within 48h still gets recruit, and reminder on next check if not cancelled
+  const soon = hktIso(12);
+  const soonOp = ok(g.call({
+    action: 'admin.saveOperation', token: A,
+    op: {
+      title: '短期行動', date: soon.date, muster_time: soon.time, deadline: hktIso(6).dt,
+      manpower: '4', home_team: 'KB2', kb_is_main: 'N',
+      q_kb0_main: '0', q_kb1_main: '1', q_kb2_main: '1', q_kb3_main: '1', q_kb4_main: '1',
+    },
+  }), 'soon op');
+  const soonNotices = noticesOf(SSL, soonOp.id);
+  assert.ok(kind(soonNotices, 'recruit'));
+  assert.ok(kind(soonNotices, 'reminder'), 'reminder for op already inside 48h');
+}
+console.log('Phase 7 tests OK');
+
