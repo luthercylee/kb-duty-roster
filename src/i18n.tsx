@@ -37,6 +37,7 @@ const PATTERNS: Pat[] = [
   { re: /^由長官加入 Added by (.*)$/, hant: '由長官加入：{1}', hans: '由长官加入：{1}', en: 'Added by officer {1}' },
   { re: /^距停泊日期只有 (\d+) 個工作天（須最少 3 個工作天前遞交；緊急行動除外）$/, en: 'Only {1} working day(s) remain before the parking date (submit at least 3 working days in advance; emergency operations excepted)' },
   { re: /^另備：(.+)$/, en: 'Also bring: {1}' },
+  { re: /^其他裝備：(.+)$/, en: 'Other equipment: {1}' },
   { re: /^司機：(.+)$/, en: 'Driver: {1}' },
   { re: /^電話：(.+)$/, en: 'Phone: {1}' },
   { re: /^司機 (.+)$/, en: 'Driver {1}' },
