@@ -75,5 +75,8 @@ export function createDemoBackend() {
   if (m1) gas.call({ action: 'register', token: m1, op_id: saved[0].id, meal: true, meal_pref: '一般 Normal', parking: true, vehicle_no: 'AB1234', contact_phone: '91234567' });
   if (m2) gas.call({ action: 'register', token: m2, op_id: saved[0].id, meal: true, meal_pref: '素食 Vegetarian', early_leave: true });
   if (m3) gas.call({ action: 'register', token: m3, op_id: saved[0].id, meal: false });
+  // Reset demo seed accounts back to first-time login state so Title works as advertised
+  for (let i = 1; i < store.Members.length; i++) store.Members[i][6] = "";
+  for (const t of [admin, m1, m2, m3]) if (t) gas.call({ action: "logout", token: t });
   return gas;
 }
