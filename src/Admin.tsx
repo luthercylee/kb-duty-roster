@@ -1260,7 +1260,7 @@ function Members({ user }: { user: User }) {
     setErr(''); setMsg('');
     try {
       await call('admin.resetPin', { cas_no: cas });
-      setMsg(`已重設 ${cas} 的秘碼，該人員下次可用隊員編號 + 職位 Title 登入並重新設定 6 位秘碼。`);
+      setMsg(`已重設 ${cas} 的秘碼，該人員下次可用本人隊員編號作為首次密碼登入並重新設定 6 位秘碼。`);
       setResetCas('');
       load();
     } catch (e) { setErr((e as Error).message); }
@@ -1271,7 +1271,7 @@ function Members({ user }: { user: User }) {
     if (!cas_nos.length) return;
     try {
       const r = await call<{ reset: number; missing?: string[] }>('admin.resetPin', { cas_nos });
-      setMsg(`已重設 ${r.reset} 人的秘碼（下次用隊員編號 + Title 登入）。${r.missing?.length ? `找不到：${r.missing.join(', ')}` : ''}`);
+      setMsg(`已重設 ${r.reset} 人的秘碼（下次用本人隊員編號作為首次密碼登入）。${r.missing?.length ? `找不到：${r.missing.join(', ')}` : ''}`);
       setSelected(new Set());
       setConfirmBatch(false);
       load();
@@ -1329,7 +1329,7 @@ function Members({ user }: { user: User }) {
         <summary className="cursor-pointer font-medium text-navy-700">{tr("Excel 匯入及登入說明")}</summary>
         <div className="mt-1.5 space-y-1 leading-relaxed">
           <p>{tr("Excel 欄位：Rank、CAS No.、Name、Title、Gender（Platoon 可省略，會按職位推斷）。")}</p>
-          <p>{tr("登入 ID 為隊員編號；首次密碼為職位 Title；登入後須自設 6 位秘碼。")}</p>
+          <p>{tr("登入 ID 為隊員編號；首次密碼為隊員編號；登入後須自設 6 位秘碼。")}</p>
           <p>{tr("重設密碼只限中隊指揮官（可一人、多人或全選，包括長官同自己）。")}</p>
         </div>
       </details>
@@ -1373,7 +1373,7 @@ function Members({ user }: { user: User }) {
                     <dt className="text-slate-500">{tr('權限')}</dt><dd>{translateText(roleLabel(m.role))}</dd>
                     <dt className="text-slate-500">{tr('秘碼')}</dt>
                     <dd>
-                      {m.pin_set ? <span className="text-emerald-700">{tr("已設定")}</span> : <span className="text-slate-500">{tr("未設定（用 Title 首次登入）")}</span>}
+                      {m.pin_set ? <span className="text-emerald-700">{tr("已設定")}</span> : <span className="text-slate-500">{tr("未設定（用隊員編號首次登入）")}</span>}
                       {isCommander && m.pin_set && (resetCas === m.cas_no
                         ? <span className="ml-2"><button className="font-medium text-red-700 underline" onClick={() => resetPin(m.cas_no)}>{tr("確定重設")}</button>{' '}<button className="text-slate-500 underline" onClick={() => setResetCas('')}>{tr("取消")}</button></span>
                         : <button className="ml-2 text-navy-700 underline" onClick={() => setResetCas(m.cas_no)}>{tr("重設")}</button>)}
@@ -1403,7 +1403,7 @@ function Members({ user }: { user: User }) {
                   <td className="td">{m.title}</td><td className="td font-medium">{m.name}</td><td className="td">{m.gender}</td>
                   <td className="td text-xs">{translateText(roleLabel(m.role))}</td>
                   <td className="td whitespace-nowrap text-xs">
-                    {m.pin_set ? <span className="text-emerald-700">{tr("已設定")}</span> : <span className="text-slate-500">{tr("未設定（用 Title 首次登入）")}</span>}
+                    {m.pin_set ? <span className="text-emerald-700">{tr("已設定")}</span> : <span className="text-slate-500">{tr("未設定（用隊員編號首次登入）")}</span>}
                     {isCommander && m.pin_set && (resetCas === m.cas_no
                       ? <span className="ml-2"><button className="font-medium text-red-700 underline" onClick={() => resetPin(m.cas_no)} data-testid={`button-confirm-reset-pin-${m.cas_no}`}>{tr("確定重設")}</button> <button className="text-slate-500 underline" onClick={() => setResetCas('')}>{tr("取消")}</button></span>
                       : <button className="ml-2 text-navy-700 underline" onClick={() => setResetCas(m.cas_no)} data-testid={`button-reset-pin-${m.cas_no}`}>{tr("重設")}</button>)}

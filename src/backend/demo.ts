@@ -11,9 +11,9 @@ function addDays(n: number) {
   return d.toISOString().slice(0, 10);
 }
 
-/** 首次用 Title 登入後設 6 位秘碼，回傳 token */
-function loginWithTitle(gas: ReturnType<typeof loadGas>, cas: string, title: string, pin = '258013') {
-  const r = gas.call({ action: 'login', login_id: cas, password: title });
+/** 首次用 CAS No. 登入後設 6 位秘碼，回傳 token */
+function loginWithCas(gas: ReturnType<typeof loadGas>, cas: string, pin = '258013') {
+  const r = gas.call({ action: 'login', login_id: cas, password: cas });
   if (!r.ok) return null;
   if (r.data?.user?.must_set_pin) {
     const s = gas.call({ action: 'setPin', token: r.data.token, pin });
@@ -26,7 +26,7 @@ export function createDemoBackend() {
   const store: Record<string, string[][]> = {};
   const gas = loadGas(code, store);
   gas.setup();
-  // admin_password 欄留空（LG-08）；首次密碼用 Title；SSL 用 role=ssl 以便管理登入（LG-01 / PS-01）
+  // admin_password 欄留空（LG-08）；首次密碼用 CAS No.；SSL 用 role=ssl 以便管理登入（LG-01 / PS-01）
   const fake: string[][] = [
     ['90000', '示範管理員', 'V', 'DC1', 'KB0', 'M', '', 'admin', '', 'Y', ''],
     ['90101', '陳大文', 'IV', 'PC-1', 'KB1', 'M', '', 'pc', '', 'Y', 'First Aid'],
@@ -37,7 +37,7 @@ export function createDemoBackend() {
     ['90401', '周慧敏', 'II', 'DSL1-41', 'KB4', 'F', '', 'member', '', 'Y', 'First Aid'],
   ];
   store.Members = [H.Members, ...fake];
-  const adminFirst = gas.call({ action: 'adminLogin', login_id: '90000', password: 'DC1' });
+  const adminFirst = gas.call({ action: 'adminLogin', login_id: '90000', password: '90000' });
   if (!adminFirst.ok) throw new Error('demo admin login: ' + adminFirst.error);
   gas.call({ action: 'setPin', token: adminFirst.data.token, pin: '258013' });
   const admin = adminFirst.data.token;
@@ -69,13 +69,13 @@ export function createDemoBackend() {
       contact: 'DC1/KB 示範管理員', deadline: `${addDays(12)}T20:00` },
   ];
   const saved = ops.map((op) => gas.call({ action: 'admin.saveOperation', token: admin, op }).data);
-  const m1 = loginWithTitle(gas, '90101', 'PC-1');
-  const m2 = loginWithTitle(gas, '90201', 'SSL-2');
-  const m3 = loginWithTitle(gas, '90301', 'SL-31');
+  const m1 = loginWithCas(gas, '90101');
+  const m2 = loginWithCas(gas, '90201');
+  const m3 = loginWithCas(gas, '90301');
   if (m1) gas.call({ action: 'register', token: m1, op_id: saved[0].id, meal: true, meal_pref: '一般 Normal', parking: true, vehicle_no: 'AB1234', contact_phone: '91234567' });
   if (m2) gas.call({ action: 'register', token: m2, op_id: saved[0].id, meal: true, meal_pref: '素食 Vegetarian', early_leave: true });
   if (m3) gas.call({ action: 'register', token: m3, op_id: saved[0].id, meal: false });
-  // Reset demo seed accounts back to first-time login state so Title works as advertised
+  // Reset demo seed accounts back to first-time login state so CAS No. works as advertised
   for (let i = 1; i < store.Members.length; i++) store.Members[i][6] = "";
   for (const t of [admin, m1, m2, m3]) if (t) gas.call({ action: "logout", token: t });
   return gas;

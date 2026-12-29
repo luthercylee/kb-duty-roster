@@ -2,7 +2,7 @@ import { createDemoBackend } from './backend/demo';
 import { getLang, toSimplified } from './i18n';
 
 // Apps Script Web App URL（於 GitHub repo Settings > Variables 設定 VITE_API_URL，或直接填入）
-export const API_URL: string = (import.meta.env.VITE_API_URL as string | undefined)?.trim() || '';
+export const API_URL: string = (import.meta.env.VITE_API_URL as string | undefined)?.trim() || 'https://script.google.com/macros/s/AKfycbzb16m8QdkH4I-uW7PeqMcsDqP-kzDGTQ5hWRViJCSDt-CalaC_kLEtwSEg2vby91xfwA/exec';
 export const DEMO = !API_URL;
 
 export type Role = 'member' | 'pc' | 'ssl' | 'admin';

@@ -52,19 +52,19 @@ function Login({ onLogin }: { onLogin: (token: string, user: User) => void }) {
               autoComplete="username"
               value={cas}
               onChange={(e) => setCas(e.target.value.replace(/\D/g, ''))}
-              placeholder={tr("例：58205")}
+              placeholder={tr("例：90102")}
               data-testid="input-cas-no"
             />
           </label>
           <label className="block">
-            <span className="label">{tr("密碼 Password（首次用職位 Title，之後用 6 位秘碼）")}</span>
+            <span className="label">{tr("密碼 Password（首次用隊員編號，之後用 6 位秘碼）")}</span>
             <input
               className="input text-base"
               type="password"
               autoComplete="current-password"
               value={secret}
               onChange={(e) => setSecret(e.target.value)}
-              placeholder={tr("例：PC-1 或 6 位秘碼")}
+              placeholder={tr("例：首次用本人隊員編號，之後用 6 位秘碼")}
               data-testid={mode === 'member' ? 'input-pin' : 'input-admin-password'}
             />
           </label>
@@ -88,8 +88,8 @@ function Login({ onLogin }: { onLogin: (token: string, user: User) => void }) {
           {DEMO && (
             <div className="rounded-md bg-ember-50 p-3 text-xs leading-relaxed text-ember-700">
               <b>{tr("示範模式 Demo")}</b>{tr("（虛構資料）")}<br />
-              {tr("報名：編號")}{' '}<code>90102</code>{tr("，首次密碼")}{' '}<code>DSL1-11</code>{tr("（登入後設 6 位秘碼）")}<br />
-              {tr("管理：編號")}{' '}<code>90000</code>{tr("，首次密碼")}{' '}<code>DC1</code>
+              {tr("報名：編號")}{' '}<code>90102</code>{tr("，首次密碼")}{' '}<code>90102</code>{tr("（登入後設 6 位秘碼）")}<br />
+              {tr("管理：編號")}{' '}<code>90000</code>{tr("，首次密碼")}{' '}<code>90000</code>
             </div>
           )}
         </form>
@@ -135,7 +135,7 @@ export default function App() {
         {!sess ? <Login onLogin={login} /> : sess.user.must_set_pin ? (
           <div className="mx-auto mt-6 max-w-sm sm:mt-14"><div className="card p-5">
             <h2 className="text-base font-semibold text-navy-800">{tr("首次登入：設定 6 位秘碼")}</h2>
-            <p className="mt-1 text-sm text-slate-600">{sess.user.rank} {sess.user.name}（{sess.user.title}{tr("）你好。請設定剛好 6 位數字秘碼。設定後，下次登入要用秘碼，職位 Title 不能再作密碼。")}</p>
+            <p className="mt-1 text-sm text-slate-600">{sess.user.rank} {sess.user.name}（{sess.user.title}{tr("）你好。請設定剛好 6 位數字秘碼。設定後，下次登入要用秘碼，隊員編號不能再作首次密碼。")}</p>
             <div className="mt-4"><PinForm first onDone={() => login(sess.token, { ...sess.user, must_set_pin: false })} /></div>
           </div></div>
         ) : sess.user.admin ? <AdminHome user={sess.user} /> : <MemberHome user={sess.user} />}
