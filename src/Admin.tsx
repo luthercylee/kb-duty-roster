@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import * as XLSX from 'xlsx';
 import {
-  call, combineDeadline, dayNum, deadlineTimeOf, DRAFT_STATUS_LABEL, DRESS_EXTRAS,
+  call, combineDeadline, dayNum, deadlineTimeOf, DRAFT_STATUS_LABEL, DRESS_EXTRA_GROUPS,
   fmtDate, fmtDateZh, fmtDT, hasQuota, hoursUntilMuster, MEAL_MODES, mealProvided,
   nominalRollRows, OP_STATUS, OP_TYPES, parkingProvided, parseOrder, PLATOONS, qKey,
+  fmtRecruitStrength, joinStrength, localizeOpText, normalizeMealMode, opLocation, opTitle, splitStrength,
   QUOTA_PLATOONS, rankWeight, splitList, STATUS_LABEL, TIME_TICK_OPTIONS, TRANSPORT_MODES,
   transportProvided, UNIFORMS, zh,
   type ConfirmRosterResult, type DraftResult, type Member, type Operation, type Registration, type User,
@@ -13,20 +14,21 @@ import { OpDetails } from './Member';
 import { FormsPanel } from './FormsPanel';
 import { NoticesPanel } from './NoticesPanel';
 import { waRecruit, waReminder, waRoster } from './whatsapp';
-import { Badge, Empty, ErrorBox, exportXlsx, Modal, Spinner, Tabs } from './ui';
+import { Badge, Empty, ErrorBox, exportXlsx, Modal, Spinner, Tabs, Time24 } from './ui';
 import { tr, translateText } from './i18n';
 
 const EMPTY_OP: Partial<Operation> = {
-  title: '', type: OP_TYPES[0], date: '', date_end: '', muster_time: '', dismiss_time: '', assembly_point: '', location: '',
+  title: '', type: OP_TYPES[0], date: '', date_end: '', muster_time: '', dismiss_time: '', assembly_point: '民安隊總部', location: '', title_en: '', location_en: '',
   dress_code: '', equipment: '', meals: '', rest_area: '', transport: '', parking: '', manpower: '', manpower_total: '', recruit_officers: '',
   qualifications: '', oic: '', oic_cas: '', deputy: '', deputy_cas: '', third_ic: '', third_ic_cas: '', contact: '', deadline: '', status: 'open',
   parking_location: '民安隊總部 CAS HQ', overnight_allowed: 'N', overnight_location: '', overnight_from: '', overnight_to: '',
   q_kb0_main: '0', q_kb1_main: '', q_kb1_reserve: '', q_kb2_main: '', q_kb2_reserve: '', q_kb3_main: '', q_kb3_reserve: '', q_kb4_main: '', q_kb4_reserve: '', reserve_order: 'KB1>KB2>KB3>KB4',
-  op_start: '', uniform: '', dress_extras: '', meal_mode: '', transport_mode: '', pickup_point: '', pickup_time: '', vehicles: '',
+  op_start: '', uniform: '', dress_extras: '', meal_mode: '', transport_mode: '提供交通接送 Transport Provided', pickup_point: '', pickup_time: '', vehicles: '',
   home_team: 'KB1', kb_is_main: 'Y',
   allow_early_leave: '', allow_late_arrival: '', allow_self_arrive: '',
   parking_provided: 'N',
   vehicle_driver: '', vehicle_phone: '', vehicle_kind: '', vehicle_plate: '',
+  early_leave_time: '',
 };
 
 /** OF-08：OIC / 2nd-IC / 3rd-IC 成員選單（SSL1–4 / PC1–4 / DC1 / DC2 / OC 或 其他＋空欄） */
@@ -211,9 +213,6 @@ function OpForm({
   const inp = (k: keyof Operation, props: React.InputHTMLAttributes<HTMLInputElement> = {}) => (
     <input className="input" value={(f[k] as string) || ''} onChange={(e) => setF((p) => ({ ...p, [k]: e.target.value }))} {...props} />
   );
-  const area = (k: keyof Operation, placeholder = '') => (
-    <textarea className="input" rows={2} placeholder={placeholder} value={(f[k] as string) || ''} onChange={(e) => setF((p) => ({ ...p, [k]: e.target.value }))} />
-  );
 
   const toggleUniform = (u: string) => {
     setF((p) => {
@@ -236,6 +235,9 @@ function OpForm({
     try {
       const payload = {
         ...f,
+        meal_mode: normalizeMealMode(f.meal_mode),
+        meals: '',
+        early_leave_time: f.allow_early_leave === 'Y' ? (f.early_leave_time || '') : '',
         date_end: f.date_end || f.date,
         vehicles: [f.vehicle_driver && `司機 ${f.vehicle_driver}`, f.vehicle_phone, f.vehicle_kind, f.vehicle_plate].filter(Boolean).join(' / ') || f.vehicles || '',
       };
@@ -258,9 +260,12 @@ function OpForm({
         </div>
       )}
 
-      <F label={tr("行動名稱 Title *")} span>{inp('title', { required: true, 'data-testid': 'input-op-title' } as React.InputHTMLAttributes<HTMLInputElement>)}</F>
+      <F label={tr("行動名稱（中文）*")}>{inp('title', { required: true, 'data-testid': 'input-op-title' } as React.InputHTMLAttributes<HTMLInputElement>)}</F>
+      <F label={tr("行動名稱（英文）")}>{inp('title_en', { 'data-testid': 'input-op-title-en' } as React.InputHTMLAttributes<HTMLInputElement>)}</F>
+      <p className="text-xs text-slate-500 sm:col-span-2">{tr("簡體中文由系統按中文名稱自動轉譯，無須另行輸入。")}</p>
       <F label={tr("行動性質 Type")} span>
-        <select className="input" value={f.type || OP_TYPES[0]} onChange={(e) => setF((p) => ({ ...p, type: e.target.value }))}>
+        <select className="input" value={f.type || OP_TYPES[0]} onChange={(e) => setF((p) => ({ ...p, type: e.target.value }))} data-testid="select-op-type">
+          {f.type && !OP_TYPES.includes(f.type) && <option value={f.type}>{translateText(f.type)}</option>}
           {OP_TYPES.map((t) => <option key={t} value={t}>{translateText(t)}</option>)}
         </select>
       </F>
@@ -274,25 +279,25 @@ function OpForm({
         {inp('date_end', { type: 'date', 'data-testid': 'input-op-date-end' } as React.InputHTMLAttributes<HTMLInputElement>)}
         {f.date_end && <p className="mt-0.5 text-xs text-slate-500">{translateText(fmtDateZh(f.date_end))}</p>}
       </F>
-      <F label={tr("集合時間 Muster（屬開始日期，時分）")}>{inp('muster_time', { type: 'time', 'data-testid': 'input-op-muster' } as React.InputHTMLAttributes<HTMLInputElement>)}</F>
+      <F label={tr("集合時間 Muster（屬開始日期，時分）")}><Time24 value={f.muster_time} onChange={(v) => setF((p) => ({ ...p, muster_time: v }))} testId="input-op-muster" label="集合時間" /></F>
       <F label={tr("截止報名時間 Deadline（必填，時分）*")}>
         <div className="flex gap-2">
           <input className="input" type="date" value={(f.deadline || '').slice(0, 10) || f.date || ''}
             onChange={(e) => setF((p) => ({ ...p, deadline: combineDeadline(e.target.value, dlTime || '23:59') }))} data-testid="input-op-deadline-date" />
-          <input className="input" type="time" required value={dlTime}
-            onChange={(e) => setF((p) => ({ ...p, deadline: combineDeadline((p.deadline || '').slice(0, 10) || p.date || '', e.target.value) }))} data-testid="input-op-deadline-time" />
+          <Time24 required value={dlTime} onChange={(v) => setF((p) => ({ ...p, deadline: combineDeadline((p.deadline || '').slice(0, 10) || p.date || '', v) }))} testId="input-op-deadline-time" label="截止報名時間" />
         </div>
       </F>
       <F label={tr`開始時間 Start（${dayNum(f.date || '') ? tr`${dayNum(f.date || '')}日 ` : ''}日時分）`}>
-        {inp('op_start', { type: 'time', 'data-testid': 'input-op-start' } as React.InputHTMLAttributes<HTMLInputElement>)}
+        <Time24 value={f.op_start} onChange={(v) => setF((p) => ({ ...p, op_start: v }))} testId="input-op-start" label="開始時間" />
       </F>
       <F label={tr`結束時間 End（${dayNum(f.date_end || f.date || '') ? tr`${dayNum(f.date_end || f.date || '')}日 ` : ''}日時分）`}>
-        {inp('dismiss_time', { type: 'time', 'data-testid': 'input-op-dismiss' } as React.InputHTMLAttributes<HTMLInputElement>)}
+        <Time24 value={f.dismiss_time} onChange={(v) => setF((p) => ({ ...p, dismiss_time: v }))} testId="input-op-dismiss" label="結束時間" />
       </F>
 
       <H t={tr("2. 地 Location")} />
-      <F label={tr("集合地點 Assembly Point")}>{inp('assembly_point', { placeholder: tr('例：九龍區總部'), 'data-testid': 'input-op-assembly' } as React.InputHTMLAttributes<HTMLInputElement>)}</F>
-      <F label={tr("行動地點 Location")}>{inp('location', { placeholder: tr('例：尖沙咀海濱長廊'), 'data-testid': 'input-op-location' } as React.InputHTMLAttributes<HTMLInputElement>)}</F>
+      <F label={tr("集合地點 Assembly Point")}>{inp('assembly_point', { placeholder: tr('例：民安隊總部'), 'data-testid': 'input-op-assembly' } as React.InputHTMLAttributes<HTMLInputElement>)}</F>
+      <F label={tr("行動地點（中文）")}>{inp('location', { placeholder: tr('例：尖沙咀海濱長廊'), 'data-testid': 'input-op-location' } as React.InputHTMLAttributes<HTMLInputElement>)}</F>
+      <F label={tr("行動地點（英文）")}>{inp('location_en', { 'data-testid': 'input-op-location-en' } as React.InputHTMLAttributes<HTMLInputElement>)}</F>
 
       <H t={tr("3. 人 Manpower")} />
       <CommanderSelect
@@ -322,7 +327,15 @@ function OpForm({
         testId="select-op-third-ic"
         onChange={(labelVal, cas) => setF((p) => ({ ...p, third_ic: labelVal, third_ic_cas: cas }))}
       />
-      <F label={tr("行動總實力 Total Strength（例：3+67）")}>{inp('manpower_total', { placeholder: tr('例：3+67'), 'data-testid': 'input-op-manpower-total' } as React.InputHTMLAttributes<HTMLInputElement>)}</F>
+      <F label={tr("行動總實力 Total Strength（長官 + 隊員）")}>
+        <div className="flex gap-2">
+          <input className="input !w-24" type="number" min={0} placeholder={tr("長官")} value={splitStrength(f.manpower_total).officers} data-testid="input-op-total-officers"
+            onChange={(e) => setF((p) => ({ ...p, manpower_total: joinStrength(e.target.value, splitStrength(p.manpower_total).members) }))} />
+          <span className="self-center text-slate-500">+</span>
+          <input className="input" type="number" min={0} placeholder={tr("隊員數")} value={splitStrength(f.manpower_total).members} data-testid="input-op-manpower-total"
+            onChange={(e) => setF((p) => ({ ...p, manpower_total: joinStrength(splitStrength(p.manpower_total).officers, e.target.value) }))} />
+        </div>
+      </F>
       <F label={tr("招募實力 Recruit Strength（長官 + 隊員）*")}>
         <div className="flex gap-2">
           <input className="input !w-24" type="number" min={0} placeholder={tr("長官")} value={f.recruit_officers || ''} data-testid="input-op-recruit-officers"
@@ -360,8 +373,13 @@ function OpForm({
           </label>
         ))}
       </div>
+      {f.allow_early_leave === 'Y' && (
+        <F label={tr("早走時間")}>
+          <Time24 value={f.early_leave_time} onChange={(v) => setF((p) => ({ ...p, early_leave_time: v }))} testId="input-op-early-leave-time" label="早走時間" />
+        </F>
+      )}
 
-      <H t={tr("4. 衣 Dress")} />
+      <H t={tr("4. 制服飾")} />
       <div className="sm:col-span-2" data-testid="op-uniforms">
         <span className="label">{tr("制服（可多選）Uniform *")}</span>
         <div className="mt-1 flex flex-wrap gap-2">
@@ -376,32 +394,42 @@ function OpForm({
           })}
         </div>
       </div>
-      <div className="sm:col-span-2">
-        <span className="label">{tr("其他裝備 Extras（可多選）")}</span>
-        <div className="mt-1 flex flex-wrap gap-2">
-          {DRESS_EXTRAS.map((x) => {
-            const on = splitList(f.dress_extras).includes(x);
+      <div className="sm:col-span-2" data-testid="op-dress-extras">
+        <span className="label">{tr("裝備（按分類選擇，可選多項）")}</span>
+        <div className="mt-1 space-y-2">
+          {DRESS_EXTRA_GROUPS.map((g) => {
+            const known = DRESS_EXTRA_GROUPS.flatMap((x) => x.items);
+            const extras = splitList(f.dress_extras);
+            const items = g.cat === '個人裝備' ? [...g.items, ...extras.filter((x) => !known.includes(x))] : g.items;
             return (
-              <label key={x} className={'cursor-pointer rounded-md border px-2.5 py-1.5 text-sm ' + (on ? 'border-navy-600 bg-navy-50' : 'border-slate-300')}>
-                <input type="checkbox" className="sr-only" checked={on} onChange={() => {
-                  setF((p) => { const list = splitList(p.dress_extras).filter((y) => y !== x); return { ...p, dress_extras: (on ? list : [...list, x]).join(',') }; });
-                }} />
-                {translateText(zh(x))}
-              </label>
+              <div key={g.cat}>
+                <p className="mb-1 text-xs font-semibold text-slate-600">{translateText(g.cat)}</p>
+                <div className="flex flex-wrap gap-2">
+                  {items.map((x) => {
+                    const on = extras.includes(x);
+                    return (
+                      <label key={x} className={'cursor-pointer rounded-md border px-2.5 py-1.5 text-sm ' + (on ? 'border-navy-600 bg-navy-50' : 'border-slate-300')}>
+                        <input type="checkbox" className="sr-only" checked={on} onChange={() => {
+                          setF((p) => { const list = splitList(p.dress_extras).filter((y) => y !== x); return { ...p, dress_extras: (on ? list : [...list, x]).join(',') }; });
+                        }} />
+                        {translateText(zh(x))}
+                      </label>
+                    );
+                  })}
+                </div>
+              </div>
             );
           })}
         </div>
       </div>
-      <F label={tr("其他裝備／備註 Other Items")} span>{area('dress_code', tr('例：雨具'))}</F>
 
       <H t={tr("5. 食 Meals")} />
       <F label={tr("膳食安排 Meal")}>
-        <select className="input" value={f.meal_mode || ''} onChange={(e) => setF((p) => ({ ...p, meal_mode: e.target.value }))} data-testid="select-op-meal">
+        <select className="input" value={normalizeMealMode(f.meal_mode)} onChange={(e) => setF((p) => ({ ...p, meal_mode: e.target.value }))} data-testid="select-op-meal">
           <option value="">{tr("— 請選擇 —")}</option>
           {MEAL_MODES.map((m) => <option key={m} value={m}>{translateText(m)}</option>)}
         </select>
       </F>
-      <F label={tr("膳食資料 Meal Details")}>{inp('meals', { placeholder: tr('例：19:00 派飯盒') })}</F>
 
       <H t={tr("6. 住 Overnight")} />
       <F label={tr("總部夜間逗留申請")} span>
@@ -418,8 +446,8 @@ function OpForm({
         <>
           <F label={tr("休息地方")}>{inp('overnight_location', { placeholder: tr('例：九龍區總部休息室') })}</F>
           <div className="grid grid-cols-2 gap-2">
-            <F label={tr("由")}>{inp('overnight_from', { type: 'time' })}</F>
-            <F label={tr("至翌日")}>{inp('overnight_to', { type: 'time' })}</F>
+            <F label={tr("由")}><Time24 value={f.overnight_from} onChange={(v) => setF((p) => ({ ...p, overnight_from: v }))} label="由" /></F>
+            <F label={tr("至翌日")}><Time24 value={f.overnight_to} onChange={(v) => setF((p) => ({ ...p, overnight_to: v }))} label="至翌日" /></F>
           </div>
         </>
       )}
@@ -505,6 +533,7 @@ function AdminEditRegModal({ op, reg, onClose, onSaved }: { op: Operation; reg: 
     park_to: reg.park_to || op.dismiss_time || '',
     overnight: reg.overnight === 'Y',
     early_leave: reg.early_leave === 'Y',
+    early_leave_time: reg.early_leave_time || op.early_leave_time || '',
     late_arrival: reg.late_arrival === 'Y',
     self_arrive: reg.self_arrive === 'Y',
     remarks: reg.remarks || '',
@@ -529,6 +558,9 @@ function AdminEditRegModal({ op, reg, onClose, onSaved }: { op: Operation; reg: 
         <ErrorBox msg={err} />
         <div className="flex flex-wrap gap-3">
           {op.allow_early_leave === 'Y' && <label className="flex items-center gap-1.5"><input type="checkbox" checked={f.early_leave} onChange={(e) => setF((p) => ({ ...p, early_leave: e.target.checked }))} /> {tr("早走")}</label>}
+          {op.allow_early_leave === 'Y' && f.early_leave && (
+            <label className="flex items-center gap-1.5">{tr("早走時間")}<Time24 value={f.early_leave_time} onChange={(v) => setF((p) => ({ ...p, early_leave_time: v }))} testId="input-admin-early-leave-time" label="早走時間" /></label>
+          )}
           {op.allow_late_arrival === 'Y' && <label className="flex items-center gap-1.5"><input type="checkbox" checked={f.late_arrival} onChange={(e) => setF((p) => ({ ...p, late_arrival: e.target.checked }))} /> {tr("遲到")}</label>}
           {op.allow_self_arrive === 'Y' && <label className="flex items-center gap-1.5"><input type="checkbox" checked={f.self_arrive} onChange={(e) => setF((p) => ({ ...p, self_arrive: e.target.checked }))} /> {tr("自行到場")}</label>}
         </div>
@@ -668,7 +700,7 @@ function RosterDraftModal({
   };
 
   return (
-    <Modal title={tr`修改及確認最終名單 — ${op.title}`} onClose={onClose} wide>
+    <Modal title={tr`修改及確認最終名單 — ${opTitle(op)}`} onClose={onClose} wide>
       <div className="space-y-4 text-sm">
         <ErrorBox msg={err} />
         {supportAlert && (
@@ -732,7 +764,7 @@ function RosterDraftModal({
 function WhatsAppPanel({ op, regs, onClose }: { op: Operation; regs: Registration[]; onClose: () => void }) {
   const [tab, setTab] = useState<'roster' | 'recruit' | 'remind'>('roster');
   const [copied, setCopied] = useState(false);
-  const text = translateText(tab === 'roster' ? waRoster(op, regs) : tab === 'recruit' ? waRecruit(op) : waReminder(op, regs));
+  const text = translateText(localizeOpText(op, tab === 'roster' ? waRoster(op, regs) : tab === 'recruit' ? waRecruit(op) : waReminder(op, regs)));
   const copy = () => { navigator.clipboard?.writeText(text); setCopied(true); setTimeout(() => setCopied(false), 1800); };
   return (
     <Modal title={tr("WhatsApp 訊息範本")} onClose={onClose} wide>
@@ -886,7 +918,7 @@ function OpManage({ op, user, onBack, onEdit, onChanged }: { op: Operation; user
         <div className="flex flex-wrap items-start justify-between gap-2">
           <div>
             <p className="text-xs font-medium text-ember-700">{translateText(zh(op.type))}</p>
-            <h2 className="text-lg font-semibold text-navy-800">{op.title}</h2>
+            <h2 className="text-lg font-semibold text-navy-800">{opTitle(op)}</h2>
           </div>
           <div className="flex flex-wrap gap-1.5">
             <Badge cls={OP_STATUS[op.status]?.cls}>{OP_STATUS[op.status]?.zh}</Badge>
@@ -895,7 +927,7 @@ function OpManage({ op, user, onBack, onEdit, onChanged }: { op: Operation; user
           </div>
         </div>
         <p className="mt-1 text-sm text-slate-600">
-          {translateText(fmtDate(op.date))} {tr("· 集合")}{' '}{op.muster_time} · {op.assembly_point || op.location} {tr("· 招募實力")}{' '}{op.manpower || tr('不限')} {tr("人 · 主隊")}{' '}{op.home_team || 'KB1'}（{op.kb_is_main === 'N' ? tr('支援友隊') : tr('KB 為主隊')}）
+          {translateText(fmtDate(op.date))} {tr("· 集合")}{' '}{op.muster_time} · {op.assembly_point || opLocation(op)} {tr("· 招募實力")}{' '}{fmtRecruitStrength(op) || tr('不限')} {tr("人 · 主隊")}{' '}{op.home_team || 'KB1'}（{op.kb_is_main === 'N' ? tr('支援友隊') : tr('KB 為主隊')}）
         </p>
         <p className="mt-0.5 text-xs text-slate-500">
           OIC：{op.oic || '—'} · 2nd-IC：{op.deputy || '—'} · 3rd-IC：{op.third_ic || '—'} {tr("· 截止：")}{fmtDT(op.deadline)}
@@ -933,7 +965,7 @@ function OpManage({ op, user, onBack, onEdit, onChanged }: { op: Operation; user
               {sortedRegs.map((r, i) => {
                 const st = STATUS_LABEL[r.status] || { zh: r.status, cls: 'bg-slate-100 text-slate-600 ring-slate-200' };
                 const active = r.status !== 'withdrawn' && r.status !== 'cancelled';
-                const ticks = [r.early_leave === 'Y' && tr('早走'), r.late_arrival === 'Y' && tr('遲到'), r.self_arrive === 'Y' && tr('自行到場')].filter(Boolean).join('、');
+                const ticks = [r.early_leave === 'Y' && (tr('早走') + (r.early_leave_time ? ' ' + r.early_leave_time : '')), r.late_arrival === 'Y' && tr('遲到'), r.self_arrive === 'Y' && tr('自行到場')].filter(Boolean).join('、');
                 return (
                   <tr key={r.id} data-testid={`row-reg-${r.id}`}>
                     <td className="td text-slate-400">{i + 1}</td>
@@ -974,7 +1006,7 @@ function OpManage({ op, user, onBack, onEdit, onChanged }: { op: Operation; user
         </div>
       )}
 
-      {detailOpen && <Modal title={op.title} onClose={() => setDetailOpen(false)}><OpDetails op={op} /></Modal>}
+      {detailOpen && <Modal title={opTitle(op)} onClose={() => setDetailOpen(false)}><OpDetails op={op} /></Modal>}
       {addOpen && (
         <Modal title={tr("手動為隊員報名")} onClose={() => setAddOpen(false)}>
           <AddReg op={op} onAdded={() => { setAddOpen(false); loadRegs(); onChanged(); }} />
@@ -1000,7 +1032,7 @@ function OpManage({ op, user, onBack, onEdit, onChanged }: { op: Operation; user
       {cancelAsk && (
         <Modal title={tr("確認取消行動")} onClose={() => setCancelAsk(false)}>
           <div className="space-y-3 text-sm">
-            <p>{tr("確定要取消「")}<b>{op.title}</b>」？</p>
+            <p>{tr("確定要取消「")}<b>{opTitle(op)}</b>」？</p>
             <p className="text-xs text-slate-600">{tr("取消後：系統會保留行動及報名紀錄；已取消更份及報名紀錄只對隊員隱藏（包括以報名登入嘅長官）；所有操作即時停止；取消通知由中隊指揮官自行發出。")}</p>
             <div className="flex justify-end gap-2">
               <button className="btn-ghost" onClick={() => setCancelAsk(false)}>{tr("返回")}</button>
@@ -1036,7 +1068,7 @@ function OpsAdmin({ user }: { user: User }) {
   }, [load]);
 
   const isAdmin = user.role === 'admin';
-  const list = (ops || []).filter((o) => (!st || o.status === st) && (!q || (o.title + o.location + o.type).toLowerCase().includes(q.toLowerCase())));
+  const list = (ops || []).filter((o) => (!st || o.status === st) && (!q || (o.title + (o.title_en || '') + o.location + (o.location_en || '') + o.type).toLowerCase().includes(q.toLowerCase())));
 
   const modal = edit && (
     <Modal title={edit.id ? tr('修改行動 Edit Operation') : tr('新增行動 New Operation')} onClose={() => setEdit(null)} wide>
@@ -1069,7 +1101,7 @@ function OpsAdmin({ user }: { user: User }) {
                   <tr key={o.id} className="cursor-pointer hover:bg-navy-50/50" onClick={() => setSel(o)} data-testid={`row-op-${o.id}`}>
                     <td className="td whitespace-nowrap">{translateText(fmtDate(o.date))}<div className="text-xs text-slate-500">{o.muster_time}–{o.dismiss_time}</div></td>
                     <td className="td">
-                      <div className="font-medium text-navy-800">{o.title}</div>
+                      <div className="font-medium text-navy-800">{opTitle(o)}</div>
                       <div className="text-xs text-slate-500">{translateText(zh(o.type))}</div>
                     </td>
                     <td className="td text-sm">{o.assembly_point}</td>

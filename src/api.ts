@@ -1,5 +1,5 @@
 import { createDemoBackend } from './backend/demo';
-import { getLang } from './i18n';
+import { getLang, toSimplified } from './i18n';
 
 // Apps Script Web App URL（於 GitHub repo Settings > Variables 設定 VITE_API_URL，或直接填入）
 export const API_URL: string = (import.meta.env.VITE_API_URL as string | undefined)?.trim() || '';
@@ -36,6 +36,7 @@ export interface Operation {
   allow_early_leave: string; allow_late_arrival: string; allow_self_arrive: string;
   parking_provided: string;
   vehicle_driver: string; vehicle_phone: string; vehicle_kind: string; vehicle_plate: string;
+  title_en?: string; location_en?: string; early_leave_time?: string;
   oic_cas: string; deputy_cas: string; third_ic_cas: string;
   roster_stage: '' | 'draft' | 'confirmed';
   draft_at?: string; draft_by?: string;
@@ -49,7 +50,7 @@ export interface Registration {
   remarks: string; status: string; admin_remarks: string; created_at: string; updated_at: string;
   park_from: string; park_to: string; overnight: string;
   vehicle_type?: string; contact_phone?: string;
-  early_leave?: string; late_arrival?: string; self_arrive?: string;
+  early_leave?: string; late_arrival?: string; self_arrive?: string; early_leave_time?: string;
   reg_tier?: 'main' | 'reserve' | 'kb0' | '';
   draft_status?: '' | 'confirmed' | 'waitlist' | 'rejected' | 'withdrawn';
   not_recommended?: string;
@@ -103,12 +104,15 @@ export async function call<T = unknown>(action: string, payload: Record<string, 
 }
 
 export const OP_TYPES = [
-  '人群管理 Crowd Management',
-  '颱風/惡劣天氣 Typhoon / Inclement Weather',
-  '山火/山嶺搜索 Hill Fire / Mountain Search',
-  '水災救援 Flood Rescue',
-  '緊急召集 Emergency Call-out',
-  '其他行動支援 Other Operational Support',
+  '人群管理',
+  '(颱風)陸上搶救',
+  '(颱風)水災搶救',
+  '(黑雨)水災搶救',
+  '(火牌)恆常山火侯命',
+  '特別山火/侯命',
+  '恆常山徑巡邏',
+  '緊急行動',
+  '其他特別行動',
 ];
 
 /** 四種隊員狀態（MB-09）：已報名／已確認正選／已確認後備／未能入選（另保留已退出／已取消報名作後台／通知顯示） */
@@ -168,6 +172,61 @@ export const parseOrder = (s?: string) => {
   return l.filter((p, i) => l.indexOf(p) === i);
 };
 
+
+/** 依介面語言顯示行動名稱／地點：英文用英文欄（未填則用中文）；簡體由繁體轉譯。 */
+export function localizedPair(zhText?: string, enText?: string) {
+  const zhv = (zhText || '').trim();
+  const env = (enText || '').trim();
+  const lang = getLang();
+  if (lang === 'en') return env || zhv;
+  if (lang === 'zh-Hans') return toSimplified(zhv || env);
+  return zhv || env;
+}
+export const opTitle = (op: Partial<Operation>) => localizedPair(op.title, op.title_en);
+export const opLocation = (op: Partial<Operation>) => localizedPair(op.location, op.location_en);
+
+/** 將通知內文的中文名稱／地點換成目前語言版本。 */
+export function localizeOpText(op: Partial<Operation>, text: string) {
+  let s = text || '';
+  const title = opTitle(op);
+  const loc = opLocation(op);
+  if (op.title && title && title !== op.title) s = s.split(op.title).join(title);
+  const rawLoc = op.location || '';
+  if (rawLoc && loc && loc !== rawLoc) s = s.split(rawLoc).join(loc);
+  return s;
+}
+
+export function splitStrength(raw?: string) {
+  const t = (raw || '').trim();
+  const m = /^(\d+)\s*\+\s*(\d+)$/.exec(t);
+  if (m) return { officers: m[1], members: m[2] };
+  if (/^\d+$/.test(t)) return { officers: '0', members: String(Number(t)) };
+  return { officers: '', members: '' };
+}
+export function joinStrength(officers: string, members: string) {
+  const o = (officers || '').trim();
+  const m = (members || '').trim();
+  if (!o && !m) return '';
+  return `${o === '' ? '0' : String(Math.floor(Number(o) || 0))}+${m === '' ? '0' : String(Math.floor(Number(m) || 0))}`;
+}
+/** 行動總實力顯示：長官為 0 時仍顯示 0+X。 */
+export function fmtTotalStrength(raw?: string) {
+  const t = (raw || '').trim();
+  if (!t) return '';
+  const p = splitStrength(t);
+  if (!p.members && !p.officers) return t;
+  return `${Number(p.officers || 0)}+${p.members}`;
+}
+/** 招募實力顯示：長官為 0 或未填時仍顯示 0+X。 */
+export function fmtRecruitStrength(op: Partial<Operation>) {
+  const members = String(op.manpower || '').trim();
+  if (!members) return '';
+  if (members.includes('+')) return fmtTotalStrength(members);
+  if (members === '0') return '';
+  const officers = String(op.recruit_officers || '').trim();
+  return `${officers === '' ? 0 : Number(officers) || 0}+${members}`;
+}
+
 // 衣 Dress
 export const UNIFORMS = [
   '長袖行動制服 Long-sleeve Operational Uniform',
@@ -184,13 +243,31 @@ export const DRESS_EXTRAS = [
   '電筒 Torch', '肩燈 Shoulder Light', '風褸 Windbreaker',
   '皮手套 Leather Gloves',
 ];
+/** 其他裝備分類：帽／鞋／腰間裝備／反光／個人裝備。沿用現有裝備項目，不另加目錄。 */
+export const DRESS_EXTRA_GROUPS: { cat: string; items: string[] }[] = [
+  { cat: '帽', items: ['軟帽 Soft Cap', '太陽帽 Sun Hat', '頭盔 Helmet'] },
+  { cat: '鞋', items: ['皮鞋 Leather Shoes', '短靴 Ankle Boots', '長靴 Boots'] },
+  { cat: '腰間裝備', items: ['水樽袋 Water Bottle Bag', '藥糧袋 First Aid / Ration Pouch'] },
+  { cat: '反光', items: ['反光衣 Reflective Vest', '反光袖 Reflective Armband'] },
+  { cat: '個人裝備', items: ['電筒 Torch', '肩燈 Shoulder Light', '風褸 Windbreaker', '皮手套 Leather Gloves'] },
+];
 export const TIME_TICK_OPTIONS = [
   { key: 'allow_early_leave', label: '早走 Early Leave' },
   { key: 'allow_late_arrival', label: '遲到 Late Arrival' },
   { key: 'allow_self_arrive', label: '自行到場 Self Arrive' },
 ] as const;
 // 食 Meals
-export const MEAL_MODES = ['自備 Self-provided', '外賣 Takeaway', '總部訂飯 HQ Meal Order'];
+export const MEAL_SELF = '自備/自行外賣';
+export const MEAL_HQ = '總部訂餐';
+export const MEAL_MODES = [MEAL_SELF, MEAL_HQ];
+/** 舊膳食選項對應到兩個新選項：自備、外賣 → 自備/自行外賣；總部訂飯 → 總部訂餐。 */
+export function normalizeMealMode(mode?: string) {
+  const m = (mode || '').trim();
+  if (!m) return '';
+  if (m === MEAL_SELF || m.startsWith('自備') || m.startsWith('外賣')) return MEAL_SELF;
+  if (m === MEAL_HQ || m.includes('總部訂')) return MEAL_HQ;
+  return m;
+}
 export const mealProvided = (op: Partial<Operation>) => !!op.meal_mode && !op.meal_mode.startsWith('自備');
 // 行 Transport
 export const TRANSPORT_MODES = ['自行前往 Own Arrangement', '提供交通接送 Transport Provided'];

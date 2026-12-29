@@ -24,13 +24,14 @@ var SHEETS = {
     'home_team', 'kb_is_main', 'allow_early_leave', 'allow_late_arrival', 'allow_self_arrive', 'parking_provided',
     'vehicle_driver', 'vehicle_phone', 'vehicle_kind', 'vehicle_plate',
     'oic_cas', 'deputy_cas', 'third_ic_cas', 'roster_stage', 'draft_at', 'draft_by', 'confirmed_at', 'confirmed_by',
-    'notice_recruit_at', 'notice_confirm_at', 'notice_reminder_at', 'reports_at'],
+    'notice_recruit_at', 'notice_confirm_at', 'notice_reminder_at', 'reports_at',
+    'title_en', 'location_en', 'early_leave_time'],
   Registrations: ['id', 'op_id', 'cas_no', 'name', 'rank', 'title', 'platoon', 'shift', 'meal', 'meal_pref', 'parking',
     'vehicle_no', 'transport', 'remarks', 'status', 'attendance', 'check_in', 'check_out', 'admin_remarks',
     'created_at', 'updated_at', 'park_from', 'park_to', 'overnight',
     'vehicle_type', 'contact_phone', 'park_status', 'overnight_status',
     'early_leave', 'late_arrival', 'self_arrive',
-    'reg_tier', 'draft_status', 'not_recommended', 'not_recommended_by', 'notice'],
+    'reg_tier', 'draft_status', 'not_recommended', 'not_recommended_by', 'notice', 'early_leave_time'],
   Log: ['ts', 'cas_no', 'action', 'detail'],
   Notices: ['id', 'op_id', 'kind', 'title', 'body', 'payload', 'generated_at', 'generated_by', 'updated_at']
 };
@@ -556,6 +557,7 @@ function register_(s, req) {
     contact_phone: req.parking ? str_(req.contact_phone).replace(/\s/g, '') : '',
     park_status: '', overnight_status: '',
     early_leave: req.early_leave ? 'Y' : 'N',
+    early_leave_time: req.early_leave ? hhmmTime_(req.early_leave_time || op.early_leave_time) : '',
     late_arrival: req.late_arrival ? 'Y' : 'N',
     self_arrive: req.self_arrive ? 'Y' : 'N',
     reg_tier: s.platoon === 'KB0' ? 'kb0' : 'main',
@@ -622,6 +624,8 @@ function applyRegOptionPatch_(op, r, patch) {
   if (patch.transport !== undefined) r.transport = str_(patch.transport);
   if (patch.remarks !== undefined) r.remarks = str_(patch.remarks).slice(0, 300);
   if (patch.early_leave !== undefined) r.early_leave = (patch.early_leave === true || patch.early_leave === 'Y') ? 'Y' : 'N';
+  if (patch.early_leave_time !== undefined) r.early_leave_time = hhmmTime_(patch.early_leave_time);
+  if (r.early_leave !== 'Y') r.early_leave_time = '';
   if (patch.late_arrival !== undefined) r.late_arrival = (patch.late_arrival === true || patch.late_arrival === 'Y') ? 'Y' : 'N';
   if (patch.self_arrive !== undefined) r.self_arrive = (patch.self_arrive === true || patch.self_arrive === 'Y') ? 'Y' : 'N';
 }
@@ -679,7 +683,7 @@ function myRegistrations_(s) {
     x.op = pick_(o, ['id', 'title', 'type', 'date', 'date_end', 'muster_time', 'op_start', 'dismiss_time',
       'assembly_point', 'location', 'deadline', 'status', 'roster_stage', 'confirmed_at',
       'meal_mode', 'meals', 'transport_mode', 'parking_provided', 'overnight_allowed',
-      'allow_early_leave', 'allow_late_arrival', 'allow_self_arrive', 'oic', 'deputy', 'third_ic']);
+      'allow_early_leave', 'allow_late_arrival', 'allow_self_arrive', 'oic', 'deputy', 'third_ic', 'title_en', 'location_en', 'early_leave_time']);
     return x;
   }).sort(function (a, b) { return (b.op.date || '').localeCompare(a.op.date || ''); });
 }
@@ -993,6 +997,8 @@ function adminSaveOperation_(s, op) {
   }
 
   if (!str_(op.title) || !str_(op.date)) throw new Error('請填寫行動名稱及日期');
+  if (str_(op.meal_mode)) op.meal_mode = normalizeMealMode_(op.meal_mode);
+  op.early_leave_time = str_(op.allow_early_leave) === 'Y' ? hhmmTime_(op.early_leave_time) : '';
   if (!str_(op.deadline)) throw new Error('請填寫截止報名時間 Deadline is required');
   if (!str_(op.date_end)) op.date_end = op.date;
 
@@ -1207,6 +1213,7 @@ function adminAddRegistration_(s, req) {
     contact_phone: req.parking ? str_(req.contact_phone).replace(/\s/g, '') : '',
     park_status: '', overnight_status: '',
     early_leave: req.early_leave ? 'Y' : 'N',
+    early_leave_time: req.early_leave ? hhmmTime_(req.early_leave_time || op.early_leave_time) : '',
     late_arrival: req.late_arrival ? 'Y' : 'N',
     self_arrive: req.self_arrive ? 'Y' : 'N',
     reg_tier: m.platoon === 'KB0' ? 'kb0' : 'main',
@@ -1313,7 +1320,7 @@ function personLine_(r, i) {
 }
 function waHeader_(op, strength) {
   var dress = [op.uniform && zh_(op.uniform)].concat(splitList_(op.dress_extras).map(zh_)).concat(splitList_(str_(op.dress_code).replace(/[、；;]/g, ','))).filter(Boolean).join('、');
-  var meal = [op.meal_mode ? zh_(op.meal_mode) : '', op.meals].filter(Boolean).join('，');
+  var meal = op.meal_mode ? zh_(normalizeMealMode_(op.meal_mode)) : '';
   var vehicle = [op.vehicle_driver && ('司機 ' + op.vehicle_driver), op.vehicle_phone, op.vehicle_kind, op.vehicle_plate].filter(Boolean).join(' / ');
   return nl_([
     '‼️*' + op.title + '*',
@@ -1332,11 +1339,24 @@ function waHeader_(op, strength) {
     '實力: ' + strength
   ]);
 }
+function hhmmTime_(v) {
+  var t = str_(v).slice(0, 5);
+  return /^\d{2}:\d{2}$/.test(t) ? t : '';
+}
+function normalizeMealMode_(mode) {
+  var m = str_(mode);
+  if (!m) return '';
+  if (m === '自備/自行外賣' || m.indexOf('自備') === 0 || m.indexOf('外賣') === 0) return '自備/自行外賣';
+  if (m === '總部訂餐' || m.indexOf('總部訂') >= 0) return '總部訂餐';
+  return m;
+}
 function recruitStrengthText_(op) {
   var members = str_(op.manpower);
   var officers = str_(op.recruit_officers);
-  if (officers && officers !== '0' && members && members.indexOf('+') < 0) return '招募 ' + officers + '+' + members + ' 人';
-  return '招募 ' + (members || '不限') + ' 人';
+  if (!members || members === '0') return '招募 不限 人';
+  if (members.indexOf('+') >= 0) return '招募 ' + members + ' 人';
+  var o = officers === '' ? '0' : officers;
+  return '招募 ' + o + '+' + members + ' 人';
 }
 function buildRecruitNotice_(op) {
   var quota = [];
