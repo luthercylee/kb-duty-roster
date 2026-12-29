@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { call, fmtDT, type Operation, type Registration, type User } from './api';
+import { call, fmtDT, localizeOpText, opTitle, type Operation, type Registration, type User } from './api';
 import { loadOfficer, makeOvernight, makeParking, overnightRegs, parkingRegs } from './forms';
 import { ErrorBox, Modal, Spinner } from './ui';
 import { tr, translateText } from './i18n';
@@ -53,7 +53,7 @@ export function NoticesPanel({
   }, [op.id]);
 
   const copy = async (n: NoticeItem) => {
-    const text = translateText(withSignupLink(n.kind, n.body));
+    const text = translateText(localizeOpText(op, withSignupLink(n.kind, n.body)));
     try {
       await navigator.clipboard?.writeText(text);
       setCopied(n.id);
@@ -90,7 +90,7 @@ export function NoticesPanel({
   };
 
   return (
-    <Modal title={tr`通知同報告 — ${op.title}`} onClose={onClose} wide>
+    <Modal title={tr`通知同報告 — ${opTitle(op)}`} onClose={onClose} wide>
       <div className="space-y-4 text-sm">
         <p className="text-xs text-slate-500">{tr("系統只準備內容，不會自動發送 WhatsApp 或電郵。請複製或轉發。")}</p>
         {op.status === 'cancelled' && (
@@ -100,7 +100,7 @@ export function NoticesPanel({
         {!items && !err ? <Spinner /> : null}
         {items && items.length === 0 ? <p className="text-slate-500">{tr("暫時未有已生成的通知或報告。")}</p> : null}
         {(items || []).map((n) => {
-          const text = translateText(withSignupLink(n.kind, n.body));
+          const text = translateText(localizeOpText(op, withSignupLink(n.kind, n.body)));
           const wa = 'https://wa.me/?text=' + encodeURIComponent(text);
           return (
             <section key={n.id} className="rounded-md border border-slate-200 p-3" data-testid={`notice-${n.kind}`}>

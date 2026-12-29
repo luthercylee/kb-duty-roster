@@ -120,3 +120,34 @@ export function ConfirmDelete({ title, detail, onConfirm, onClose }: { title: st
     </Modal>
   );
 }
+
+const HOURS_24 = Array.from({ length: 24 }, (_, i) => String(i).padStart(2, '0'));
+const MINUTES_60 = Array.from({ length: 60 }, (_, i) => String(i).padStart(2, '0'));
+
+/** 24 小時制時間輸入（HH:mm），不受瀏覽器地區設定影響，不會顯示 AM/PM。 */
+export function Time24({ value, onChange, required, testId, label }: {
+  value?: string; onChange: (v: string) => void; required?: boolean; testId?: string; label?: string;
+}) {
+  const v = (value || '').slice(0, 5);
+  const ok = /^\d{2}:\d{2}$/.test(v);
+  const h = ok ? v.slice(0, 2) : '';
+  const m = ok ? v.slice(3, 5) : '';
+  const set = (nh: string, nm: string) => {
+    if (!nh && !nm) onChange('');
+    else onChange((nh || '00') + ':' + (nm || '00'));
+  };
+  const name = label ? translateText(label) : undefined;
+  return (
+    <div className="flex items-center gap-1" data-testid={testId}>
+      <select className="input" value={h} required={required} aria-label={(name ? name + ' ' : '') + translateText('時（24 小時制）')} onChange={(e) => set(e.target.value, m)}>
+        <option value="">--</option>
+        {HOURS_24.map((x) => <option key={x} value={x}>{x}</option>)}
+      </select>
+      <span className="text-slate-500">:</span>
+      <select className="input" value={m} required={required} aria-label={(name ? name + ' ' : '') + translateText('分')} onChange={(e) => set(h, e.target.value)}>
+        <option value="">--</option>
+        {MINUTES_60.map((x) => <option key={x} value={x}>{x}</option>)}
+      </select>
+    </div>
+  );
+}

@@ -81,6 +81,10 @@ function translateValue(v: string, lang: Lang): string {
   return translateLine(v, lang);
 }
 
+export function toSimplified(s: string) {
+  return toHans(s);
+}
+
 function toHans(s: string) {
   return s.replace(/\p{Script=Han}/gu, (ch) => HANS_CHARS[ch] ?? ch);
 }
