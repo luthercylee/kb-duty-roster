@@ -1,4 +1,5 @@
 import { createDemoBackend } from './backend/demo';
+import { getLang } from './i18n';
 
 // Apps Script Web App URL（於 GitHub repo Settings > Variables 設定 VITE_API_URL，或直接填入）
 export const API_URL: string = (import.meta.env.VITE_API_URL as string | undefined)?.trim() || '';
@@ -156,7 +157,8 @@ export function fmtDate(d: string) {
   if (!d) return '';
   const dt = new Date(d.slice(0, 10) + 'T00:00:00');
   if (isNaN(dt.getTime())) return d;
-  return `${d.slice(0, 10)}（${WEEK[dt.getDay()]}）`;
+  const w = WEEK[dt.getDay()];
+  return getLang() === 'en' ? `${d.slice(0, 10)} (${['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][dt.getDay()]})` : `${d.slice(0, 10)}（${w}）`;
 }
 export const fmtDT = (s: string) => (s ? s.replace('T', ' ') : '');
 
@@ -200,6 +202,7 @@ export const fmtDateZh = (d: string) => {
   if (!m) return fmtDate(d);
   const dt = new Date(d.slice(0, 10) + 'T00:00:00');
   if (isNaN(dt.getTime())) return d;
+  if (getLang() === 'en') return `${Number(m[3])} ${['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][dt.getMonth()]} ${m[1]} (${['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][dt.getDay()]})`;
   return m[1] + '年' + Number(m[2]) + '月' + Number(m[3]) + '日（' + WEEK[dt.getDay()] + '）';
 };
 export const dayNum = (d: string) => {

@@ -1,15 +1,16 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import * as XLSX from 'xlsx';
+import { tr, translateText } from './i18n';
 
 export function Badge({ cls, children }: { cls: string; children: ReactNode }) {
-  return <span className={`inline-flex items-center whitespace-nowrap rounded px-1.5 py-0.5 text-xs font-medium ring-1 ring-inset ${cls}`}>{children}</span>;
+  return <span className={`inline-flex items-center whitespace-nowrap rounded px-1.5 py-0.5 text-xs font-medium ring-1 ring-inset ${cls}`}>{typeof children === 'string' ? translateText(children) : children}</span>;
 }
 
 export function Spinner({ label = '載入中 Loading…' }: { label?: string }) {
   return (
     <div className="flex items-center gap-2 py-10 text-sm text-slate-500" role="status">
       <span className="h-4 w-4 animate-spin rounded-full border-2 border-slate-300 border-t-navy-600" />
-      {label}
+      {translateText(label)}
     </div>
   );
 }
@@ -17,15 +18,15 @@ export function Spinner({ label = '載入中 Loading…' }: { label?: string }) 
 export function Empty({ title, hint }: { title: string; hint?: string }) {
   return (
     <div className="card px-6 py-10 text-center">
-      <p className="text-sm font-medium text-slate-700">{title}</p>
-      {hint && <p className="mt-1 text-xs text-slate-500">{hint}</p>}
+      <p className="text-sm font-medium text-slate-700">{translateText(title)}</p>
+      {hint && <p className="mt-1 text-xs text-slate-500">{translateText(hint)}</p>}
     </div>
   );
 }
 
 export function ErrorBox({ msg }: { msg: string }) {
   if (!msg) return null;
-  return <div className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700" role="alert">{msg}</div>;
+  return <div className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700" role="alert">{translateText(msg)}</div>;
 }
 
 export function Modal({ title, onClose, children, wide }: { title: string; onClose: () => void; children: ReactNode; wide?: boolean }) {
@@ -39,11 +40,11 @@ export function Modal({ title, onClose, children, wide }: { title: string; onClo
       <div
         className={`max-h-[92vh] w-full overflow-y-auto rounded-t-xl bg-white shadow-xl sm:rounded-xl ${wide ? 'sm:max-w-3xl' : 'sm:max-w-lg'}`}
         onClick={(e) => e.stopPropagation()}
-        role="dialog" aria-modal="true" aria-label={title}
+        role="dialog" aria-modal="true" aria-label={translateText(title)}
       >
         <div className="sticky top-0 z-10 flex items-center justify-between border-b border-slate-200 bg-white px-4 py-3">
-          <h2 className="text-base font-semibold text-navy-800">{title}</h2>
-          <button className="btn-ghost px-2 py-1" onClick={onClose} aria-label="關閉 Close" data-testid="button-close-modal">✕</button>
+          <h2 className="text-base font-semibold text-navy-800">{translateText(title)}</h2>
+          <button className="btn-ghost px-2 py-1" onClick={onClose} aria-label={tr("關閉 Close")} data-testid="button-close-modal">✕</button>
         </div>
         <div className="p-4">{children}</div>
       </div>
@@ -55,8 +56,8 @@ export function Info({ label, value }: { label: string; value?: string }) {
   if (!value) return null;
   return (
     <div className="grid grid-cols-[5.5rem_1fr] gap-2 py-1 text-sm">
-      <dt className="text-slate-500">{label}</dt>
-      <dd className="whitespace-pre-wrap text-slate-800">{value}</dd>
+      <dt className="text-slate-500">{translateText(label)}</dt>
+      <dd className="whitespace-pre-wrap text-slate-800">{translateText(value)}</dd>
     </div>
   );
 }
@@ -70,7 +71,7 @@ export function Tabs<T extends string>({ value, onChange, items }: { value: T; o
           onClick={() => onChange(it.id)}
           className={`-mb-px whitespace-nowrap border-b-2 px-3 py-2.5 text-sm font-medium transition ${value === it.id ? 'border-ember-600 text-navy-800' : 'border-transparent text-slate-500 hover:text-navy-700'}`}
         >
-          {it.label}
+          {translateText(it.label)}
         </button>
       ))}
     </div>
@@ -103,17 +104,17 @@ export function ConfirmDelete({ title, detail, onConfirm, onClose }: { title: st
     <Modal title={title} onClose={() => !busy && onClose()}>
       <form onSubmit={go} className="space-y-3">
         <div className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800" role="alert">
-          <p className="font-semibold">警告 Warning：刪除後不能復原 This cannot be undone.</p>
+          <p className="font-semibold">{tr("警告 Warning：刪除後不能復原 This cannot be undone.")}</p>
           <div className="mt-1 text-red-700">{detail}</div>
         </div>
         <label className="block">
-          <span className="label">請輸入 <b className="font-mono text-red-700">Delete</b> 以確認刪除</span>
+          <span className="label">{tr("請輸入")}{' '}<b className="font-mono text-red-700">Delete</b> {tr("以確認刪除")}</span>
           <input className="input font-mono" value={text} onChange={(e) => setText(e.target.value)} autoFocus autoComplete="off" autoCapitalize="off" spellCheck={false} placeholder="Delete" data-testid="input-confirm-delete" />
         </label>
         <ErrorBox msg={err} />
         <div className="flex gap-2">
-          <button type="button" className="btn-outline flex-1" onClick={onClose} disabled={busy} data-testid="button-cancel-delete">取消 Cancel</button>
-          <button className="flex-1 rounded-md bg-red-600 px-3 py-2 text-sm font-semibold text-white hover:bg-red-700 disabled:cursor-not-allowed disabled:opacity-40" disabled={!ok || busy} data-testid="button-confirm-delete">{busy ? '刪除中…' : '確認刪除 Delete'}</button>
+          <button type="button" className="btn-outline flex-1" onClick={onClose} disabled={busy} data-testid="button-cancel-delete">{tr("取消 Cancel")}</button>
+          <button className="flex-1 rounded-md bg-red-600 px-3 py-2 text-sm font-semibold text-white hover:bg-red-700 disabled:cursor-not-allowed disabled:opacity-40" disabled={!ok || busy} data-testid="button-confirm-delete">{busy ? tr('刪除中…') : tr('確認刪除 Delete')}</button>
         </div>
       </form>
     </Modal>
