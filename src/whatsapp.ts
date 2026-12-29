@@ -15,13 +15,12 @@ const nl = (xs: (string | false | undefined | null)[]) => xs.filter((x) => x !==
 
 export const waTime = (op: Operation) => {
   const a = hhmm(op.op_start || op.muster_time), b = hhmm(op.dismiss_time);
-  const t = [a, b].filter(Boolean).join('-');
-  return op.stand_down === 'Y' ? `${t} 或直到 Stand Down` : t;
+  return [a, b].filter(Boolean).join('-');
 };
 export const waDress = (op: Operation) => [op.uniform && zh(op.uniform), ...splitList(op.dress_extras).map(zh), ...splitList((op.dress_code || '').replace(/[、；;]/g, ','))].filter(Boolean).join('、');
 export const waMeal = (op: Operation) => [op.meal_mode ? zh(op.meal_mode) : '', op.meals].filter(Boolean).join('，');
 
-const active = (r: Registration) => r.status === 'confirmed' || r.status === 'pending';
+const active = (r: Registration) => r.status === 'confirmed';
 const sortRoll = (a: Registration, b: Registration) =>
   Number(isOfficer(b.rank)) - Number(isOfficer(a.rank)) || a.platoon.localeCompare(b.platoon) || a.cas_no.localeCompare(b.cas_no);
 /** 實力 Strength：長官 + 隊員，例如 1+19 */
@@ -35,7 +34,7 @@ const person = (r: Registration, i: number) => `${i + 1}. ${r.platoon} ${r.name}
 function header(op: Operation, strength: string) {
   return nl([
     `‼️*${op.title}*`,
-    `日期: ${waDate(op.date)}`,
+    `日期: ${waDate(op.date)}${op.date_end && op.date_end !== op.date ? ` 至 ${waDate(op.date_end)}` : ''}`,
     `地點: ${op.location || op.assembly_point}`,
     `性質: ${zh(op.type)}`,
     `時間: ${waTime(op)}`,
@@ -43,14 +42,15 @@ function header(op: Operation, strength: string) {
     `制服: ${waDress(op)}`,
     `膳食: ${waMeal(op)}`,
     op.overnight_allowed === 'Y' ? `住宿: 可申請夜間逗留 @ ${op.overnight_location}${op.overnight_from ? ` (${hhmm(op.overnight_from)}-${hhmm(op.overnight_to)})` : ''}` : null,
-    transportProvided(op) ? `交通: ${hhmm(op.pickup_time)} @ ${op.pickup_point} 開車${op.vehicles ? `\n${op.vehicles}` : ''}` : (op.transport ? `交通: ${op.transport}` : null),
+    transportProvided(op) ? `交通: ${[op.vehicle_driver && `司機 ${op.vehicle_driver}`, op.vehicle_phone, op.vehicle_kind, op.vehicle_plate].filter(Boolean).join(' / ') || '提供交通接送'}` : null,
     `OIC: ${op.oic}`,
-    `2nd IC: ${op.deputy}`,
+    op.deputy ? `2nd IC: ${op.deputy}` : null,
+    op.third_ic ? `3rd IC: ${op.third_ic}` : null,
     `實力: ${strength}`,
   ]);
 }
 
-/** 正式名單 Final roster（截止後發出） */
+/** 正式名單 Final roster（確認後發出） */
 export function waRoster(op: Operation, regs: Registration[]) {
   const main = regs.filter(active).sort(sortRoll);
   const res = regs.filter((r) => r.status === 'waitlist').sort(sortRoll);
@@ -58,7 +58,7 @@ export function waRoster(op: Operation, regs: Registration[]) {
     header(op, waStrength(main)),
     '',
     '*人員名單*',
-    ...main.map((r, i) => person(r, i) + (r.admin_remarks.includes('後備補上') ? ' (後備補上)' : '')),
+    ...main.map((r, i) => person(r, i)),
     res.length ? '' : null,
     res.length ? '*後備*' : null,
     ...res.map(person),
@@ -79,18 +79,17 @@ export function waRecruit(op: Operation) {
     '',
     `*報名截止: ${waDate(op.deadline.slice(0, 10))} ${hhmm(op.deadline.slice(11, 16))}*`,
     `報名: ${appUrl()}`,
-    op.remarks ? `\n備註: ${op.remarks}` : null,
   ]);
 }
 
-/** 行動前提示 Reminder（行動前一日發出） */
+/** 行動前提示 Reminder（集合前 48 小時） */
 export function waReminder(op: Operation, regs: Registration[] = []) {
   const main = regs.filter(active).sort(sortRoll);
   return nl([
     header(op, waStrength(main)),
     '',
-    `*提示*: 請準時 ${hhmm(op.muster_time)} @ ${op.assembly_point} 集合${transportProvided(op) && op.pickup_time ? `；接送車 ${hhmm(op.pickup_time)} 開出` : ''}。`,
+    `*提示*: 請準時 ${hhmm(op.muster_time)} @ ${op.assembly_point} 集合。`,
     mealProvided(op) ? null : op.meal_mode ? '膳食請自備。' : null,
-    '如未能出席，請立即通知所屬 PC。',
+    '如未能出席，請立即用 WhatsApp 通知行動指揮官。',
   ]);
 }

@@ -26,8 +26,8 @@ export function workingDaysBefore(target: Date, today = new Date()) {
   return n;
 }
 
-export const parkingRegs = (regs: Registration[]) => regs.filter((r) => r.parking === 'Y' && ['confirmed', 'pending'].includes(r.status));
-export const overnightRegs = (regs: Registration[]) => regs.filter((r) => r.overnight === 'Y' && ['confirmed', 'pending'].includes(r.status) && r.overnight_status !== 'rejected');
+export const parkingRegs = (regs: Registration[]) => regs.filter((r) => r.parking === 'Y' && r.status === 'confirmed');
+export const overnightRegs = (regs: Registration[]) => regs.filter((r) => r.overnight === 'Y' && r.status === 'confirmed');
 
 /** 泊車規則檢查 Rule checks */
 export function parkingWarnings(op: Operation, r?: Registration, today = new Date()) {
@@ -74,14 +74,13 @@ async function saveFiles(files: { name: string; data: Uint8Array }[], zipName: s
 export function parkingData(op: Operation, r: Registration, o: Officer, reason: string) {
   const d = parseD(op.date);
   const vt = r.vehicle_type || '私家車';
-  const support = r.park_status !== 'no_support';
   return {
     name: r.name, cas_no: r.cas_no, unit: `${UNIT} (${r.platoon})`, email: '', phone: r.contact_phone || '',
     vehicle_no: r.vehicle_no, is_car: vt === '私家車', is_moto: vt === '電單車', is_other: !['私家車', '電單車'].includes(vt),
     vehicle_other: ['私家車', '電單車'].includes(vt) ? '' : vt.replace(/^其他[:：]?\s*/, ''),
     purpose: `出席中隊行動：${op.title}`, date: dmy(d), weekday: wk(d),
     time: `${hhmm(r.park_from || op.muster_time)}-${hhmm(r.park_to || op.dismiss_time)}`,
-    support, no_support: !support, support_reason: reason,
+    support: true, no_support: false, support_reason: reason,
     officer_name: o.name, officer_post: o.post, officer_phone: o.phone, officer_email: o.email,
   };
 }
@@ -116,4 +115,3 @@ export async function makeOvernight(op: Operation, regs: Registration[], o: Offi
   }
   await saveFiles(files, `夜間逗留申請_${op.date}_${op.id}.zip`);
 }
-

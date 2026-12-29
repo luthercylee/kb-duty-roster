@@ -4,14 +4,16 @@ import { createDemoBackend } from './backend/demo';
 export const API_URL: string = (import.meta.env.VITE_API_URL as string | undefined)?.trim() || '';
 export const DEMO = !API_URL;
 
-export type Role = 'member' | 'pc' | 'admin';
+export type Role = 'member' | 'pc' | 'ssl' | 'admin';
 export interface User {
   cas_no: string; name: string; rank: string; title: string; platoon: string; gender: string;
   role: Role; admin: boolean; qualifications: string; must_set_pin?: boolean;
 }
 export interface PlatoonCount { main: number; reserve: number }
-export interface Counts { confirmed: number; pending: number; waitlist: number; total: number; by_platoon?: Record<string, PlatoonCount> }
-export interface MyQuota { platoon: string; main: number; reserve: number; main_used: number; reserve_used: number }
+export interface Counts {
+  registered: number; confirmed: number; waitlist: number; rejected: number; total: number;
+  by_platoon?: Record<string, PlatoonCount>;
+}
 export const QUOTA_PLATOONS = ['KB1', 'KB2', 'KB3', 'KB4'] as const;
 export type QuotaKey = `q_${'kb1' | 'kb2' | 'kb3' | 'kb4'}_${'main' | 'reserve'}`;
 export const qKey = (p: string, kind: 'main' | 'reserve') => `q_${p.toLowerCase()}_${kind}` as QuotaKey;
@@ -33,21 +35,41 @@ export interface Operation {
   allow_early_leave: string; allow_late_arrival: string; allow_self_arrive: string;
   parking_provided: string;
   vehicle_driver: string; vehicle_phone: string; vehicle_kind: string; vehicle_plate: string;
-  counts?: Counts; my?: Registration | null; can_register?: boolean; my_quota?: MyQuota;
+  oic_cas: string; deputy_cas: string; third_ic_cas: string;
+  roster_stage: '' | 'draft' | 'confirmed';
+  draft_at?: string; draft_by?: string;
+  confirmed_at?: string; confirmed_by?: string;
+  is_op_commander?: boolean;
+  counts?: Counts; my?: Registration | null; can_register?: boolean;
 }
 export interface Registration {
   id: string; op_id: string; cas_no: string; name: string; rank: string; title: string; platoon: string;
   shift: string; meal: string; meal_pref: string; parking: string; vehicle_no: string; transport: string;
-  remarks: string; status: string; attendance: string; check_in: string; check_out: string;
-  admin_remarks: string; created_at: string; updated_at: string;
+  remarks: string; status: string; admin_remarks: string; created_at: string; updated_at: string;
   park_from: string; park_to: string; overnight: string;
-  vehicle_type?: string; contact_phone?: string; park_status?: string; overnight_status?: string;
+  vehicle_type?: string; contact_phone?: string;
   early_leave?: string; late_arrival?: string; self_arrive?: string;
+  reg_tier?: 'main' | 'reserve' | 'kb0' | '';
+  draft_status?: '' | 'confirmed' | 'waitlist' | 'rejected' | 'withdrawn';
+  not_recommended?: string;
+  not_recommended_by?: string;
+  notice?: string;
   op?: Partial<Operation>;
 }
 export interface Member {
   cas_no: string; name: string; rank: string; title: string; platoon: string; gender: string;
   role: string; active: string; qualifications: string; pin_set?: boolean;
+}
+export interface DraftResult {
+  op_id: string; draft_at: string; main_count: number; reserve_count: number; reserve_cap: number;
+  manpower: number; shortfall: number;
+  filled: { reg_id: string; cas_no: string; name: string; platoon: string }[];
+  main_fill_order: string[]; final_reserve_order: string[];
+}
+export interface ConfirmRosterResult {
+  op_id: string; confirmed_at: string; confirmed_members: number; confirmed_kb0: number;
+  waitlist: number; rejected: number; manpower: number; shortfall: number;
+  need_support_alert: boolean; alert_message: string;
 }
 
 let demo: ReturnType<typeof createDemoBackend> | null = null;
@@ -88,24 +110,46 @@ export const OP_TYPES = [
   '其他行動支援 Other Operational Support',
 ];
 
+/** 四種隊員狀態（MB-09）：已報名／已確認正選／已確認後備／未能入選（另保留已退出／已取消報名作後台／通知顯示） */
 export const STATUS_LABEL: Record<string, { zh: string; en: string; cls: string }> = {
-  confirmed: { zh: '正選', en: 'Confirmed', cls: 'bg-emerald-50 text-emerald-700 ring-emerald-200' },
-  pending: { zh: '待批核', en: 'Pending', cls: 'bg-amber-50 text-amber-800 ring-amber-200' },
-  waitlist: { zh: '後備', en: 'Reserve', cls: 'bg-sky-50 text-sky-700 ring-sky-200' },
+  registered: { zh: '已報名', en: 'Registered', cls: 'bg-sky-50 text-sky-700 ring-sky-200' },
+  confirmed: { zh: '已確認正選', en: 'Confirmed Main', cls: 'bg-emerald-50 text-emerald-700 ring-emerald-200' },
+  waitlist: { zh: '已確認後備', en: 'Confirmed Reserve', cls: 'bg-amber-50 text-amber-800 ring-amber-200' },
+  rejected: { zh: '未能入選', en: 'Not Selected', cls: 'bg-red-50 text-red-700 ring-red-200' },
   withdrawn: { zh: '已退出', en: 'Withdrawn', cls: 'bg-slate-100 text-slate-600 ring-slate-200' },
-  rejected: { zh: '不獲安排', en: 'Rejected', cls: 'bg-red-50 text-red-700 ring-red-200' },
+  cancelled: { zh: '已取消報名', en: 'Cancelled', cls: 'bg-slate-100 text-slate-500 ring-slate-200' },
+};
+
+export const DRAFT_STATUS_LABEL: Record<string, { zh: string; cls: string }> = {
+  confirmed: { zh: '名單正選', cls: 'bg-emerald-50 text-emerald-700 ring-emerald-200' },
+  waitlist: { zh: '名單後備', cls: 'bg-amber-50 text-amber-800 ring-amber-200' },
+  rejected: { zh: '未能入選', cls: 'bg-red-50 text-red-700 ring-red-200' },
 };
 
 export const OP_STATUS: Record<string, { zh: string; cls: string }> = {
   open: { zh: '接受報名 Open', cls: 'bg-emerald-50 text-emerald-700 ring-emerald-200' },
-  closed: { zh: '截止報名 Closed', cls: 'bg-amber-50 text-amber-800 ring-amber-200' },
+  closed: { zh: '已截止報名 Closed', cls: 'bg-amber-50 text-amber-800 ring-amber-200' },
   completed: { zh: '已完成 Completed', cls: 'bg-slate-100 text-slate-600 ring-slate-200' },
   cancelled: { zh: '已取消 Cancelled', cls: 'bg-red-50 text-red-700 ring-red-200' },
 };
 
 export const PLATOONS = ['KB0', 'KB1', 'KB2', 'KB3', 'KB4'];
 
-export const splitShifts = (s: string) => (s || '').split(/[,，\n]/).map((x) => x.trim()).filter(Boolean);
+export const RANK_ORDER = ['VI', 'SV', 'V', 'SIV', 'IV', 'SIII', 'III', 'II', 'I'];
+export function rankWeight(rank?: string) {
+  const idx = RANK_ORDER.indexOf((rank || '').trim().toUpperCase());
+  return idx < 0 ? 99 : idx;
+}
+
+/** 計算距離行動集合時間（香港時間 +08:00）尚餘小時數 */
+export function hoursUntilMuster(op: Partial<Operation>): number {
+  const d = (op.date || '').slice(0, 10);
+  const t = (op.muster_time || '').slice(0, 5) || '00:00';
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) return Infinity;
+  const ms = new Date(`${d}T${/^\d{2}:\d{2}$/.test(t) ? t : '00:00'}:00+08:00`).getTime();
+  if (isNaN(ms)) return Infinity;
+  return (ms - Date.now()) / 3600000;
+}
 
 const WEEK = ['日', '一', '二', '三', '四', '五', '六'];
 export function fmtDate(d: string) {
@@ -116,22 +160,11 @@ export function fmtDate(d: string) {
 }
 export const fmtDT = (s: string) => (s ? s.replace('T', ' ') : '');
 
-export function hoursOf(op: Partial<Operation> | undefined, r: Registration) {
-  const toMin = (t: string) => { const m = /^(\d{1,2}):(\d{2})/.exec(t || ''); return m ? +m[1] * 60 + +m[2] : null; };
-  if (r.attendance !== 'present') return 0;
-  const a = toMin(op?.muster_time || ''), b = toMin(op?.dismiss_time || '');
-  if (a === null || b === null) return 0;
-  let d = b - a;
-  if (d < 0) d += 24 * 60;
-  return Math.round((d / 60) * 10) / 10;
-}
-
 export const parseOrder = (s?: string) => {
   const l = (s || '').toUpperCase().split(/[^A-Z0-9]+/).filter((p) => (QUOTA_PLATOONS as readonly string[]).includes(p));
   QUOTA_PLATOONS.forEach((p) => { if (!l.includes(p)) l.push(p); });
   return l.filter((p, i) => l.indexOf(p) === i);
 };
-export interface FinalizeResult { op_id: string; finalized_at: string; filled: { reg_id: string; cas_no: string; name: string; from: string; to: string }[]; confirmed: number; pending: number; reserve_left: number; manpower: number }
 
 // 衣 Dress
 export const UNIFORMS = [
@@ -167,14 +200,12 @@ export const fmtDateZh = (d: string) => {
   if (!m) return fmtDate(d);
   const dt = new Date(d.slice(0, 10) + 'T00:00:00');
   if (isNaN(dt.getTime())) return d;
-  const WEEK = ['日', '一', '二', '三', '四', '五', '六'];
   return m[1] + '年' + Number(m[2]) + '月' + Number(m[3]) + '日（' + WEEK[dt.getDay()] + '）';
 };
 export const dayNum = (d: string) => {
   const m = /-(\d{2})$/.exec((d || '').slice(0, 10));
   return m ? String(Number(m[1])) : '';
 };
-/** deadline 存 datetime；介面只顯示／輸入時分時，拼上開始日期 */
 export const deadlineTimeOf = (deadline: string) => {
   if (!deadline) return '';
   const m = /T(\d{2}:\d{2})/.exec(deadline);
@@ -194,5 +225,23 @@ export const zh = (s?: string) => (s || '').split(' ')[0];
 export const OFFICER_RANKS = ['IV', 'SIV', 'V', 'SV', 'VI'];
 export const isOfficer = (rank?: string) => OFFICER_RANKS.includes((rank || '').trim().toUpperCase());
 
-export const PARK_STATUS: Record<string, string> = { '': '待處理 Pending', support: '長官支持（已遞交）', no_support: '長官不支持', approved: '總部已批 Approved', rejected: '總部不批 Rejected' };
-export const OVN_STATUS: Record<string, string> = { '': '待處理 Pending', approved: '已批 Approved', rejected: '不批 Rejected' };
+export function nominalRollRows(_op: Partial<Operation>, regs: Registration[]): (string | number)[][] {
+  const list = regs
+    .filter((r) => r.status === 'confirmed' || r.status === 'waitlist')
+    .sort((a, b) => (a.status === 'confirmed' ? 0 : 1) - (b.status === 'confirmed' ? 0 : 1)
+      || a.platoon.localeCompare(b.platoon) || rankWeight(a.rank) - rankWeight(b.rank)
+      || Number(a.cas_no) - Number(b.cas_no));
+  return [
+    ['序號 No.', '名單類別', '分隊 Platoon', '職級 Rank', 'CAS No.', '職位 Title', '姓名 Name', '報更時間備註', '膳食 Meal', '總部泊車 HQ Parking', '夜間逗留', '簽名 Signature'],
+    ...list.map((r, i) => [
+      i + 1,
+      r.status === 'confirmed' ? '正選' : '後備',
+      r.platoon, r.rank, r.cas_no, r.title, r.name,
+      [r.early_leave === 'Y' && '早走', r.late_arrival === 'Y' && '遲到', r.self_arrive === 'Y' && '自行到場'].filter(Boolean).join('、'),
+      r.meal === 'Y' ? r.meal_pref || 'Y' : '',
+      r.parking === 'Y' ? r.vehicle_no : '',
+      r.overnight === 'Y' ? 'Y' : '',
+      '',
+    ]),
+  ];
+}
