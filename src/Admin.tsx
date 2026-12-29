@@ -168,21 +168,6 @@ function QuotaEditor({ f, set }: { f: Partial<Operation>; set: (k: keyof Operati
   );
 }
 
-const MONTHS_EN = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-/** A3 / F6b：開始／結束時間標籤的括號說明（只改顯示字眼） */
-function timeLabel(kind: 'start' | 'end', date: string) {
-  const lang = getLang();
-  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec((date || '').slice(0, 10));
-  const name = kind === 'start'
-    ? (lang === 'en' ? 'Start Time' : lang === 'zh-Hans' ? '开始时间' : '開始時間')
-    : (lang === 'en' ? 'End Time' : lang === 'zh-Hans' ? '结束时间' : '結束時間');
-  const hm = lang === 'en' ? 'hh:mm' : lang === 'zh-Hans' ? '时及分' : '時及分';
-  if (!m) return lang === 'en' ? name + ' (' + hm + ')' : name + '（' + hm + '）';
-  const day = lang === 'en'
-    ? String(Number(m[3])) + ' ' + MONTHS_EN[Number(m[2]) - 1]
-    : String(Number(m[2])) + '月' + String(Number(m[3])) + '日';
-  return lang === 'en' ? name + ' (' + day + ', ' + hm + ')' : name + '（' + day + '，' + hm + '）';
-}
 const DATE_HINT = 'mt-1 text-xs font-medium text-navy-700';
 
 const H = ({ t }: { t: string }) => <h3 className="mt-2 border-b border-slate-200 pb-1 text-xs font-semibold uppercase tracking-wide text-navy-700 sm:col-span-2">{translateText(t)}</h3>;
@@ -296,20 +281,20 @@ function OpForm({
         {inp('date_end', { type: 'date', 'data-testid': 'input-op-date-end' } as React.InputHTMLAttributes<HTMLInputElement>)}
         {f.date_end && <p className={DATE_HINT}>{translateText(fmtDateZh(f.date_end))}</p>}
       </F>
-      <F label={tr("集合時間 Muster（屬開始日期，時分）")}><Time24 value={f.muster_time} onChange={(v) => setF((p) => ({ ...p, muster_time: v }))} testId="input-op-muster" label="集合時間" /></F>
-      <F label={tr("截止報名時間 Deadline（必填，時分）*")}>
+      <F label={tr("開始時間")}>
+        <Time24 value={f.op_start} onChange={(v) => setF((p) => ({ ...p, op_start: v }))} testId="input-op-start" label="開始時間" />
+      </F>
+      <F label={tr("結束時間")}>
+        <Time24 value={f.dismiss_time} onChange={(v) => setF((p) => ({ ...p, dismiss_time: v }))} testId="input-op-dismiss" label="結束時間" />
+      </F>
+      <F label={tr("集合時間")}><Time24 value={f.muster_time} onChange={(v) => setF((p) => ({ ...p, muster_time: v }))} testId="input-op-muster" label="集合時間" /></F>
+      <F label={tr("截止報名時間") + ' *'}>
         <div className="space-y-2">
           <input className="input" type="date" value={(f.deadline || '').slice(0, 10) || f.date || ''}
             onChange={(e) => setF((p) => ({ ...p, deadline: combineDeadline(e.target.value, dlTime || '23:59') }))} data-testid="input-op-deadline-date" />
           {((f.deadline || '').slice(0, 10) || f.date) && <p className={DATE_HINT}>{translateText(fmtDateZh((f.deadline || '').slice(0, 10) || f.date || ''))}</p>}
           <Time24 required value={dlTime} onChange={(v) => setF((p) => ({ ...p, deadline: combineDeadline((p.deadline || '').slice(0, 10) || p.date || '', v) }))} testId="input-op-deadline-time" label="截止報名時間" />
         </div>
-      </F>
-      <F label={timeLabel('start', f.date || '')}>
-        <Time24 value={f.op_start} onChange={(v) => setF((p) => ({ ...p, op_start: v }))} testId="input-op-start" label="開始時間" />
-      </F>
-      <F label={timeLabel('end', f.date_end || f.date || '')}>
-        <Time24 value={f.dismiss_time} onChange={(v) => setF((p) => ({ ...p, dismiss_time: v }))} testId="input-op-dismiss" label="結束時間" />
       </F>
 
       <H t={tr("2. 地 Location")} />

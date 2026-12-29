@@ -16,7 +16,7 @@ function Sec({ t, children }: { t: string; children: React.ReactNode }) {
 }
 
 export function OpDetails({ op }: { op: Partial<Operation> }) {
-  const dress = [op.uniform, splitList(op.dress_extras).map(zh).join('、') && `另備：${splitList(op.dress_extras).map(zh).join('、')}`, op.dress_code && (/^其他裝備[:：]/.test(op.dress_code) ? op.dress_code : '其他裝備：' + op.dress_code)].filter(Boolean).join('\n');
+  const dress = [op.uniform, splitList(op.dress_extras).map(zh).join('、') && `另備：${splitList(op.dress_extras).map(zh).join('、')}`, op.dress_code && op.dress_code.replace(/^其他裝備[:：]\s*/, '')].filter(Boolean).join('\n');
   const meal = normalizeMealMode(op.meal_mode);
   const vehicleInfo = [op.vehicle_driver && `司機：${op.vehicle_driver}`, op.vehicle_phone && `電話：${op.vehicle_phone}`, op.vehicle_kind, op.vehicle_plate].filter(Boolean).join(' / ');
   const transportText = transportProvided(op)

@@ -1,5 +1,8 @@
 // 自動生成的翻譯字典（繁體原文 → 正式繁體／簡體／英文）。請勿手動加入執行邏輯。
 export const HANT: Record<string, string> = {
+ "開始時間": "開始時間",
+ "結束時間": "結束時間",
+ "截止報名時間": "截止報名時間",
  "報名登入": "報名登入",
  "管理登入": "管理登入",
  "隊員身分報更（長官亦可用此頁自行報名）": "隊員身分報更（長官亦可使用此頁自行報名）",
@@ -614,6 +617,9 @@ export const HANT: Record<string, string> = {
  "雨具": "雨具",
 };
 export const HANS: Record<string, string> = {
+ "開始時間": "开始时间",
+ "結束時間": "结束时间",
+ "截止報名時間": "截止报名时间",
  "報名登入": "报名登入",
  "管理登入": "管理登入",
  "隊員身分報更（長官亦可用此頁自行報名）": "队员身分报更（长官亦可使用此页自行报名）",
@@ -1228,6 +1234,9 @@ export const HANS: Record<string, string> = {
  "雨具": "雨具",
 };
 export const EN: Record<string, string> = {
+ "開始時間": "Start Time",
+ "結束時間": "End Time",
+ "截止報名時間": "Registration Deadline",
  "報名登入": "Registration Login",
  "管理登入": "Management Login",
  "隊員身分報更（長官亦可用此頁自行報名）": "Register for duties as a member (officers may also register on this page)",
