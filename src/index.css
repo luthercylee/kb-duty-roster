@@ -34,8 +34,16 @@ form.grid > * {
 /* iOS treats width:100% on padded date fields as content width, so padding is added outside and the field runs off the screen. */
 @supports (-webkit-touch-callout: none) {
   input[type="date"] {
+    /* Keep horizontal padding off the control itself so iOS does not widen the field past the screen. */
     padding-left: 0;
     padding-right: 0;
+  }
+  /* Put the normal inset on the date text instead, so it is not flush against the border. */
+  input[type="date"]::-webkit-datetime-edit,
+  input[type="date"]::-webkit-date-and-time-value {
+    padding-left: 0.75rem;
+    padding-right: 0.75rem;
+    margin: 0;
   }
 }
 .label { @apply mb-1 block text-xs font-medium text-slate-600; }
@@ -48,4 +56,16 @@ form.grid > * {
   body { background: white; }
   .print-area { box-shadow: none !important; border: none !important; }
   @page { size: A4 landscape; margin: 12mm; }
+}
+
+/* iOS Safari zooms the page when a focused field is smaller than 16px. Login fields use .input, which is 14px and overrides text-base. */
+@media (max-width: 639px) {
+  input,
+  select,
+  textarea,
+  input.input,
+  select.input,
+  textarea.input {
+    font-size: 16px;
+  }
 }
