@@ -34,14 +34,14 @@ function hktIso(offsetHours) {
   };
 }
 
-function loginMember(g, cas, title, pin = PIN) {
-  const r = ok(g.call({ action: 'login', login_id: cas, password: title }), 'login ' + cas);
+function loginMember(g, cas, password, pin = PIN) {
+  const r = ok(g.call({ action: 'login', login_id: cas, password }), 'login ' + cas);
   if (r.user.must_set_pin) ok(g.call({ action: 'setPin', token: r.token, pin }), 'setPin ' + cas);
   return r.token;
 }
 
-function loginAdmin(g, cas, title, pin = PIN) {
-  const r = ok(g.call({ action: 'adminLogin', login_id: cas, password: title }), 'adminLogin ' + cas);
+function loginAdmin(g, cas, password, pin = PIN) {
+  const r = ok(g.call({ action: 'adminLogin', login_id: cas, password }), 'adminLogin ' + cas);
   if (r.user.must_set_pin) ok(g.call({ action: 'setPin', token: r.token, pin }), 'setPin admin ' + cas);
   return r.token;
 }
@@ -59,11 +59,11 @@ function loginAdmin(g, cas, title, pin = PIN) {
   );
 
   // Dual login & plaintext admin_password rejected
-  bad(g.call({ action: 'adminLogin', login_id: '2', password: 'T2' }), 'member no manage');
+  bad(g.call({ action: 'adminLogin', login_id: '2', password: '2' }), 'member no manage');
   bad(g.call({ action: 'adminLogin', login_id: '1', password: 'oldplain' }), 'plaintext rejected');
   bad(g.call({ action: 'adminLogin', login_id: 'DC1', password: PIN }), 'title as id rejected');
 
-  const aFirst = ok(g.call({ action: 'adminLogin', login_id: '1', password: 'DC1' }), 'admin first');
+  const aFirst = ok(g.call({ action: 'adminLogin', login_id: '1', password: '1' }), 'admin first');
   assert.equal(aFirst.user.must_set_pin, true);
   // Plaintext admin_password cleared on login (LG-08)
   const adminRow = store.Members.find((r) => r[0] === '1');
@@ -76,9 +76,9 @@ function loginAdmin(g, cas, title, pin = PIN) {
   assert.ok(adminRow[6].startsWith('h:'), 'pin must be salted hash');
 
   const A = ok(g.call({ action: 'adminLogin', login_id: '1', password: PIN }), 'admin pin login').token;
-  const PC = loginAdmin(g, '7', 'PC-1');
-  const SSL = loginAdmin(g, '8', 'SSL-2');
-  const M2 = loginMember(g, '2', 'T2');
+  const PC = loginAdmin(g, '7', '7');
+  const SSL = loginAdmin(g, '8', '8');
+  const M2 = loginMember(g, '2', '2');
 
   // Batch & single PIN reset: Commander ONLY (member / PC / SSL rejected; commander can reset self & officers)
   bad(g.call({ action: 'admin.resetPin', token: M2, cas_no: '2' }), 'member reset');
@@ -86,7 +86,7 @@ function loginAdmin(g, cas, title, pin = PIN) {
   bad(g.call({ action: 'admin.resetPin', token: SSL, cas_no: '2' }), 'ssl reset');
   const rst = ok(g.call({ action: 'admin.resetPin', token: A, cas_nos: ['1', '2', '8'] }), 'batch reset incl self');
   assert.equal(rst.reset, 3);
-  const aRe = ok(g.call({ action: 'adminLogin', login_id: '1', password: 'DC1' }), 're-login with title after reset');
+  const aRe = ok(g.call({ action: 'adminLogin', login_id: '1', password: '1' }), 're-login with CAS No. after reset');
   assert.equal(aRe.user.must_set_pin, true);
   ok(g.call({ action: 'setPin', token: aRe.token, pin: PIN2 }), 're-set pin');
 
@@ -131,7 +131,7 @@ function loginAdmin(g, cas, title, pin = PIN) {
 
   // Login lockout after 5 failures
   for (let i = 0; i < 5; i++) g.call({ action: 'login', login_id: '2', password: 'WRONG' });
-  bad(g.call({ action: 'login', login_id: '2', password: 'T2' }), 'locked', '15 分鐘');
+  bad(g.call({ action: 'login', login_id: '2', password: '2' }), 'locked', '15 分鐘');
 }
 console.log('Phase 1 & 2 tests OK');
 
@@ -148,12 +148,12 @@ console.log('Phase 1 & 2 tests OK');
     ['14', '隊員甲', 'I', 'M01-11', 'KB1', 'F', '', 'member', '', 'Y', ''],
   );
 
-  const A = loginAdmin(g, '10', 'DC1');
-  const PC = loginAdmin(g, '11', 'PC-1');
-  const SSL = loginAdmin(g, '12', 'SSL-2');
+  const A = loginAdmin(g, '10', '10');
+  const PC = loginAdmin(g, '11', '11');
+  const SSL = loginAdmin(g, '12', '12');
 
   // Member 13 cannot adminLogin before being assigned as 3rd-IC
-  bad(g.call({ action: 'adminLogin', login_id: '13', password: 'SL-31' }), 'unassigned member no manage');
+  bad(g.call({ action: 'adminLogin', login_id: '13', password: '13' }), 'unassigned member no manage');
 
   const far = hktIso(72); // 72 hours ahead (>24h, >48h)
   const opFar = ok(g.call({
@@ -167,7 +167,7 @@ console.log('Phase 1 & 2 tests OK');
   }), 'create far op');
 
   // Now member 13 (assigned as 3rd-IC) CAN log in to management portal and edit op!
-  const IC3 = loginAdmin(g, '13', 'SL-31');
+  const IC3 = loginAdmin(g, '13', '13');
   const updatedBy3IC = ok(g.call({
     action: 'admin.saveOperation', token: IC3,
     op: { ...opFar, location: '3rd-IC 更新地點', oic: 'HACK', oic_cas: '14' },
@@ -217,12 +217,12 @@ console.log('Phase 3 tests OK');
     ['105', '員四', 'I', 'M4', 'KB4', 'M', '', 'member', '', 'Y', ''],
   );
 
-  const A = loginAdmin(g, '100', 'OC');
-  const PC = loginAdmin(g, '101', 'PC-1');
-  const M1 = loginMember(g, '102', 'M1');
-  const M2 = loginMember(g, '103', 'M2');
-  const M3 = loginMember(g, '104', 'M3');
-  const M4 = loginMember(g, '105', 'M4');
+  const A = loginAdmin(g, '100', '100');
+  const PC = loginAdmin(g, '101', '101');
+  const M1 = loginMember(g, '102', '102');
+  const M2 = loginMember(g, '103', '103');
+  const M3 = loginMember(g, '104', '104');
+  const M4 = loginMember(g, '105', '105');
   const A_MEM = loginMember(g, '100', PIN);
 
   const far = hktIso(96);
@@ -318,8 +318,8 @@ console.log('Phase 4 tests OK');
     }
   }
 
-  const A = loginAdmin(g, '200', 'DC1');
-  const KB0_M = loginMember(g, '201', 'DC2');
+  const A = loginAdmin(g, '200', '200');
+  const KB0_M = loginMember(g, '201', '201');
   const far = hktIso(120);
 
   // ---- Case A: KB 為主隊, home_team = KB3, manpower = 10 -> reserveCap = floor(10*0.1) = 1 ----
@@ -340,7 +340,7 @@ console.log('Phase 4 tests OK');
   const seqRes = ['234', '244', '213', '223']; // reserves: KB3, KB4, KB1, KB2
   for (const cas of [...seqMain, ...seqRes]) {
     const m = store.Members.find((x) => x[0] === cas);
-    const tok = loginMember(g, cas, m[3]);
+    const tok = loginMember(g, cas, cas);
     regIds.push(ok(g.call({ action: 'register', token: tok, op_id: opMain.id }), 'reg ' + cas));
   }
 
@@ -352,7 +352,7 @@ console.log('Phase 4 tests OK');
   assert.equal(draftA.main_count, 10);
   assert.equal(draftA.reserve_count, 1);
   // Both member register and officer manual add MUST fail after early export!
-  const extraTok = loginMember(g, '214', 'M1-4');
+  const extraTok = loginMember(g, '214', '214');
   bad(g.call({ action: 'register', token: extraTok, op_id: opMain.id }), 'member reg after early export');
   bad(g.call({ action: 'admin.addRegistration', token: A, op_id: opMain.id, cas_no: '214' }), 'officer add after early export');
 
@@ -464,10 +464,10 @@ console.log('Phase 5 tests OK');
     ['301', 'PC1', 'IV', 'PC-1', 'KB1', 'M', '', 'pc', '', 'Y', ''],
     ['302', '員一', 'I', 'M1', 'KB1', 'M', '', 'member', '', 'Y', ''],
   );
-  const A = loginAdmin(g, '300', 'OC');
-  const PC_ADMIN = loginAdmin(g, '301', 'PC-1');
+  const A = loginAdmin(g, '300', '300');
+  const PC_ADMIN = loginAdmin(g, '301', '301');
   const PC_MEM = loginMember(g, '301', PIN);
-  const M1 = loginMember(g, '302', 'M1');
+  const M1 = loginMember(g, '302', '302');
 
   const far = hktIso(96);
   const op = ok(g.call({
@@ -527,11 +527,11 @@ console.log('ALL BACKEND TESTS (PHASES 1-6) PASSED');
     ['405', '隊員', 'I', 'M1', 'KB1', 'M', '', 'member', '', 'Y', ''],
     ['406', '隊員乙', 'I', 'M2', 'KB2', 'F', '', 'member', '', 'Y', ''],
   );
-  const A = loginAdmin(g, '400', 'OC');
-  const PC = loginAdmin(g, '401', 'PC-1');
-  const SSL = loginAdmin(g, '402', 'SSL-2');
-  const M = loginMember(g, '405', 'M1');
-  const M2 = loginMember(g, '406', 'M2');
+  const A = loginAdmin(g, '400', '400');
+  const PC = loginAdmin(g, '401', '401');
+  const SSL = loginAdmin(g, '402', '402');
+  const M = loginMember(g, '405', '405');
+  const M2 = loginMember(g, '406', '406');
   const PC_AS_MEMBER = loginMember(g, '401', PIN);
 
   const far = hktIso(120);
@@ -562,8 +562,8 @@ console.log('ALL BACKEND TESTS (PHASES 1-6) PASSED');
   // permissions: PC, SSL, OIC, 2nd-IC can view; ordinary member and 報名登入 blocked
   assert.ok(kind(noticesOf(PC, op.id), 'recruit'));
   assert.ok(kind(noticesOf(SSL, op.id), 'recruit'));
-  const OIC = loginAdmin(g, '403', 'SL-31');
-  const IC2 = loginAdmin(g, '404', 'DSL-41');
+  const OIC = loginAdmin(g, '403', '403');
+  const IC2 = loginAdmin(g, '404', '404');
   assert.ok(kind(noticesOf(OIC, op.id), 'recruit'));
   assert.ok(kind(noticesOf(IC2, op.id), 'recruit'));
   bad(g.call({ action: 'admin.listNotices', token: M, op_id: op.id }), 'member blocked', '後台');
@@ -673,3 +673,44 @@ console.log('ALL BACKEND TESTS (PHASES 1-6) PASSED');
 }
 console.log('Phase 7 tests OK');
 
+
+/* ============================================================================
+ * First login and PIN reset use CAS No. for registration and management login
+ * ========================================================================== */
+for (const action of ['login', 'adminLogin']) {
+  const cas = action === 'login' ? '012345' : '123456';
+  const other = '654321';
+  const { g, store } = freshGas();
+  store.Members.push(
+    ['10', '指揮官', 'V', 'DC1', 'KB0', 'M', '', 'admin', '', 'Y', ''],
+    [cas, '測試', 'IV', action === 'login' ? 'M01-11' : 'PC-1', 'KB1', 'F', '', action === 'login' ? 'member' : 'pc', '', 'Y', ''],
+    [other, '另一人', 'I', 'M01-21', 'KB2', 'M', '', 'member', '', 'Y', ''],
+  );
+  const title = store.Members[2][3];
+  const login = (password) => g.call({ action, login_id: cas, password });
+  bad(login(title), action + ': title is not first password');
+  bad(login(other), action + ': another member CAS is not first password');
+  if (cas.startsWith('0')) bad(login(String(Number(cas))), action + ': leading zeros preserved');
+  const first = ok(login(cas), action + ': CAS No. first password');
+  assert.equal(first.user.must_set_pin, true);
+  ok(g.call({ action: 'setPin', token: first.token, pin: PIN }), action + ': set PIN');
+
+  for (const mode of ['login', action === 'login' ? 'login' : 'adminLogin']) {
+    bad(g.call({ action: mode, login_id: cas, password: cas }), mode + ': CAS rejected after PIN set');
+    bad(g.call({ action: mode, login_id: cas, password: title }), mode + ': title rejected after PIN set');
+    const current = ok(g.call({ action: mode, login_id: cas, password: PIN }), mode + ': PIN accepted');
+    assert.equal(current.user.must_set_pin, false);
+  }
+
+  const A = loginAdmin(g, '10', '10');
+  ok(g.call({ action: 'admin.resetPin', token: A, cas_no: cas }), action + ': reset PIN');
+  bad(login(PIN), action + ': old PIN rejected after reset');
+  bad(login(title), action + ': title rejected after reset');
+  const reset = ok(login(cas), action + ': CAS No. after reset');
+  assert.equal(reset.user.must_set_pin, true);
+  bad(g.call({ action: action === 'login' ? 'admin.listMembers' : 'admin.listMembers', token: reset.token }), action + ': reset session requires PIN');
+  ok(g.call({ action: 'setPin', token: reset.token, pin: PIN2 }), action + ': set new PIN');
+  bad(login(cas), action + ': CAS rejected after new PIN');
+  ok(login(PIN2), action + ': new PIN accepted');
+}
+console.log('CAS No. first-login and reset tests OK');

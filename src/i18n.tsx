@@ -23,8 +23,8 @@ type Pat = { re: RegExp; hant?: string; hans?: string; en: string };
 // 動態訊息（含數字、名稱）的樣式翻譯。{n} 代表原文擷取的第 n 組。
 const PATTERNS: Pat[] = [
   { re: /^各分隊正選總和（(\d+)）必須等於招募實力（(\d+)）$/, en: 'The total Main quota of all platoons ({1}) must equal the Recruit Strength ({2})' },
-  { re: /^已重設 (\S+) 的秘碼，該人員下次可用隊員編號 \+ 職位 Title 登入並重新設定 6 位秘碼。$/, hant: '已重設 {1} 的秘碼，該人員下次可使用隊員編號 + 職位 Title 登入並重新設定 6 位數字秘碼。', hans: '已重设 {1} 的秘码，该人员下次可使用队员编号 + 职位 Title 登入并重新设定 6 位数字秘码。', en: 'The PIN of {1} has been reset. This person may next log in with CAS No. + post Title and set a new 6-digit PIN.' },
-  { re: /^已重設 (\d+) 人的秘碼（下次用隊員編號 \+ Title 登入）。(.*)$/, hant: '已重設 {1} 人的秘碼（下次使用隊員編號 + Title 登入）。{2}', hans: '已重设 {1} 人的秘码（下次使用队员编号 + Title 登入）。{2}', en: 'PINs reset for {1} person(s) (next login with CAS No. + Title). {2}' },
+  { re: /^已重設 (\S+) 的秘碼，該人員下次可用本人隊員編號作為首次密碼登入並重新設定 6 位秘碼。$/, hant: '已重設 {1} 的秘碼，該人員下次可使用本人隊員編號作為首次密碼登入並重新設定 6 位數字秘碼。', hans: '已重设 {1} 的秘码，该人员下次可使用本人队员编号作为首次密码登入并重新设定 6 位数字秘码。', en: 'The PIN of {1} has been reset. This person may next log in with their CAS No. as both ID and first-login password and set a new 6-digit PIN.' },
+  { re: /^已重設 (\d+) 人的秘碼（下次用本人隊員編號作為首次密碼登入）。(.*)$/, hant: '已重設 {1} 人的秘碼（下次使用本人隊員編號作為首次密碼登入）。{2}', hans: '已重设 {1} 人的秘码（下次使用本人队员编号作为首次密码登入）。{2}', en: 'PINs reset for {1} person(s) (next login with the CAS No. as both ID and first-login password). {2}' },
   { re: /^找不到：(.+)$/, en: 'Not found: {1}' },
   { re: /^已匯入：新增 (\d+) 人，更新 (\d+) 人(.*)$/, en: 'Imported: {1} added, {2} updated{3}' },
   { re: /^，(\d+) 位舊職位持有人已清空職位$/, en: ', {1} previous post holder(s) had their post cleared' },

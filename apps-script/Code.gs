@@ -314,8 +314,8 @@ function login_(idRaw, secret, adminMode) {
     } else if (pinSet_(m)) {
       ok = /^\d{6}$/.test(secret) && checkPin_(m, secret); // 已自設秘碼：只接受 6 位數字
     } else {
-      // 首次登入／重設後：密碼為 Title（例如 SSL-1、PC-1）
-      ok = titleKey_(secret) !== '' && titleKey_(secret) === titleKey_(m.title);
+      // 首次登入／重設後：密碼為隊員編號 CAS No.
+      ok = secret === casNo_(m.cas_no);
       mustSet = ok;
     }
   }
@@ -324,7 +324,7 @@ function login_(idRaw, secret, adminMode) {
     log_(cas, adminMode ? 'adminLoginFail' : 'loginFail', cas);
     throw new Error(adminMode
       ? '隊員編號或密碼錯誤，或沒有管理登入權限'
-      : '隊員編號或密碼錯誤（首次登入用職位 Title，之後用 6 位秘碼）');
+      : '隊員編號或密碼錯誤（首次登入用隊員編號，之後用 6 位秘碼）');
   }
   // 登入成功後清走任何明文後台密碼欄（LG-08）
   if (str_(m.admin_password)) {
