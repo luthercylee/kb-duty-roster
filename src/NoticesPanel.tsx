@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { call, fmtDT, type Operation, type Registration, type User } from './api';
 import { loadOfficer, makeOvernight, makeParking, overnightRegs, parkingRegs } from './forms';
 import { ErrorBox, Modal, Spinner } from './ui';
+import { tr, translateText } from './i18n';
 
 export interface NoticeItem {
   id: string;
@@ -52,7 +53,7 @@ export function NoticesPanel({
   }, [op.id]);
 
   const copy = async (n: NoticeItem) => {
-    const text = withSignupLink(n.kind, n.body);
+    const text = translateText(withSignupLink(n.kind, n.body));
     try {
       await navigator.clipboard?.writeText(text);
       setCopied(n.id);
@@ -89,37 +90,37 @@ export function NoticesPanel({
   };
 
   return (
-    <Modal title={`通知同報告 — ${op.title}`} onClose={onClose} wide>
+    <Modal title={tr`通知同報告 — ${op.title}`} onClose={onClose} wide>
       <div className="space-y-4 text-sm">
-        <p className="text-xs text-slate-500">系統只準備內容，不會自動發送 WhatsApp 或電郵。請複製或轉發。</p>
+        <p className="text-xs text-slate-500">{tr("系統只準備內容，不會自動發送 WhatsApp 或電郵。請複製或轉發。")}</p>
         {op.status === 'cancelled' && (
-          <p className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-800">此行動已取消，不會再自動生成新的通知或報告。</p>
+          <p className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-800">{tr("此行動已取消，不會再自動生成新的通知或報告。")}</p>
         )}
         <ErrorBox msg={err} />
         {!items && !err ? <Spinner /> : null}
-        {items && items.length === 0 ? <p className="text-slate-500">暫時未有已生成的通知或報告。</p> : null}
+        {items && items.length === 0 ? <p className="text-slate-500">{tr("暫時未有已生成的通知或報告。")}</p> : null}
         {(items || []).map((n) => {
-          const text = withSignupLink(n.kind, n.body);
+          const text = translateText(withSignupLink(n.kind, n.body));
           const wa = 'https://wa.me/?text=' + encodeURIComponent(text);
           return (
             <section key={n.id} className="rounded-md border border-slate-200 p-3" data-testid={`notice-${n.kind}`}>
               <div className="flex flex-wrap items-baseline justify-between gap-2">
-                <h3 className="font-semibold text-navy-800">{n.title}</h3>
+                <h3 className="font-semibold text-navy-800">{translateText(n.title)}</h3>
                 <span className="text-[11px] text-slate-500">
-                  {KIND_HINT[n.kind] || ''}
-                  {n.generated_at ? ` · 生成 ${fmtDT(n.generated_at)}` : ''}
-                  {n.updated_at && n.updated_at !== n.generated_at ? ` · 更新 ${fmtDT(n.updated_at)}` : ''}
+                  {translateText(KIND_HINT[n.kind] || '')}
+                  {n.generated_at ? tr` · 生成 ${fmtDT(n.generated_at)}` : ''}
+                  {n.updated_at && n.updated_at !== n.generated_at ? tr` · 更新 ${fmtDT(n.updated_at)}` : ''}
                 </span>
               </div>
               <textarea className="input mt-2 font-mono text-xs" rows={8} readOnly value={text} data-testid={`notice-body-${n.kind}`} />
               <div className="mt-2 flex flex-wrap gap-2">
                 <button type="button" className="btn-primary py-1.5 text-xs" onClick={() => copy(n)} data-testid={`button-copy-${n.kind}`}>
-                  {copied === n.id ? '已複製 ✓' : '一鍵複製'}
+                  {copied === n.id ? tr('已複製 ✓') : tr('一鍵複製')}
                 </button>
-                <a className="btn-outline py-1.5 text-xs" href={wa} target="_blank" rel="noreferrer" data-testid={`link-wa-${n.kind}`}>轉發 WhatsApp</a>
+                <a className="btn-outline py-1.5 text-xs" href={wa} target="_blank" rel="noreferrer" data-testid={`link-wa-${n.kind}`}>{tr("轉發 WhatsApp")}</a>
                 {(n.kind === 'parking' || n.kind === 'overnight') && op.status !== 'cancelled' && (
                   <button type="button" className="btn-outline py-1.5 text-xs" disabled={busy === n.kind} onClick={() => download(n.kind)} data-testid={`button-download-${n.kind}`}>
-                    {busy === n.kind ? '生成中…' : '下載申請表 Word'}
+                    {busy === n.kind ? tr('生成中…') : tr('下載申請表 Word')}
                   </button>
                 )}
               </div>
