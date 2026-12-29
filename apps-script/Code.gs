@@ -1005,6 +1005,7 @@ function adminSaveOperation_(s, op) {
     else rec[k] = n ? String(n) : '';
   });
   rec.reserve_order = reserveOrder_(rec).join('>');
+  if (!hasQuota_(rec)) throw new Error('各隊正選及後備名額不可全部留空，請填寫或按「重新填入建議名額」');
   if (hasQuota_(rec) || Number(rec.q_kb0_main || 0) > 0) {
     var total = 0;
     QUOTA_PLATOONS.forEach(function (p) { total += quotaOf_(rec, p).main; });

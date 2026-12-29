@@ -103,6 +103,32 @@ function loginAdmin(g, cas, title, pin = PIN) {
   bad(g.call({ action: 'admin.saveOperation', token: A2, op: { ...baseOp, q_kb0_main: '1' } }), 'kb0 breaks total');
   ok(g.call({ action: 'admin.saveOperation', token: A2, op: { ...baseOp, manpower: '21', q_kb0_main: '1' } }), 'kb0 in total');
 
+  // All platoon quotas empty: reject creation and updates without changing saved data
+  {
+    const savedOp = ok(g.call({ action: 'admin.listOperations', token: A2 }), 'list operations for quota test')[0];
+    const emptyQuota = {
+      ...baseOp,
+      q_kb0_main: '', q_kb1_main: '', q_kb1_reserve: '', q_kb2_main: '', q_kb2_reserve: '',
+      q_kb3_main: '', q_kb3_reserve: '', q_kb4_main: '', q_kb4_reserve: '',
+    };
+    const before = JSON.stringify(store.Operations);
+    const zeros = Object.fromEntries(Object.keys(emptyQuota).filter((k) => k.startsWith('q_')).map((k) => [k, 0]));
+    const omitted = Object.fromEntries(Object.entries(baseOp).filter(([k]) => !k.startsWith('q_')));
+    for (const candidate of [
+      emptyQuota,
+      { ...emptyQuota, q_kb1_main: '   ' },
+      { ...emptyQuota, ...zeros },
+      { ...emptyQuota, ...zeros, manpower: '2', q_kb0_main: '2' },
+      omitted,
+      { ...emptyQuota, id: savedOp.id },
+    ]) {
+      const result = g.call({ action: 'admin.saveOperation', token: A2, op: candidate });
+      assert.equal(result.ok, false);
+      assert.match(String(result.error), /不可全部留空/);
+    }
+    assert.equal(JSON.stringify(store.Operations), before);
+  }
+
   // Login lockout after 5 failures
   for (let i = 0; i < 5; i++) g.call({ action: 'login', login_id: '2', password: 'WRONG' });
   bad(g.call({ action: 'login', login_id: '2', password: 'T2' }), 'locked', '15 分鐘');

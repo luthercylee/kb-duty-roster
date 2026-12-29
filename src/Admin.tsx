@@ -49,7 +49,7 @@ function CommanderSelect({
   const officers = useMemo(() => {
     const isEligible = (m: Member) =>
       m.role === 'admin' || m.role === 'pc' || m.role === 'ssl'
-      || /^(OC|DCd*|PC-d|SSL-d)/i.test((m.title || '').trim());
+      || /^(OC|DC\d*|PC-\d|SSL-\d)/i.test((m.title || '').trim());
     return members.filter((m) => m.active !== 'N' && isEligible(m))
       .sort((a, b) => rankWeight(a.rank) - rankWeight(b.rank) || a.platoon.localeCompare(b.platoon) || Number(a.cas_no) - Number(b.cas_no));
   }, [members]);
@@ -947,7 +947,6 @@ function OpManage({ op, user, onBack, onEdit, onChanged }: { op: Operation; user
                     <td className="td font-mono">{r.cas_no}</td>
                     <td className="td font-medium">
                       {r.name} <span className="text-slate-400">{r.title}</span>
-                      {r.not_recommended === 'Y' && <span className="ml-1 rounded bg-red-100 px-1 py-0.5 text-[10px] text-red-700">不建議參與</span>}
                     </td>
                     <td className="td">
                       <Badge cls={st.cls}>{st.zh}</Badge>
