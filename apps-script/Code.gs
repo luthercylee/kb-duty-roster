@@ -31,7 +31,7 @@ var SHEETS = {
     'created_at', 'updated_at', 'park_from', 'park_to', 'overnight',
     'vehicle_type', 'contact_phone', 'park_status', 'overnight_status',
     'early_leave', 'late_arrival', 'self_arrive',
-    'reg_tier', 'draft_status', 'not_recommended', 'not_recommended_by', 'notice', 'early_leave_time'],
+    'reg_tier', 'draft_status', 'not_recommended', 'not_recommended_by', 'notice', 'early_leave_time', 'late_arrival_time'],
   Log: ['ts', 'cas_no', 'action', 'detail'],
   Notices: ['id', 'op_id', 'kind', 'title', 'body', 'payload', 'generated_at', 'generated_by', 'updated_at']
 };
@@ -211,7 +211,25 @@ function rowValues_(name, obj) {
   return SHEETS[name].map(function (h) { return obj[h] === undefined || obj[h] === null ? '' : String(obj[h]); });
 }
 
+/** 若工作表現有標題是預期標題的前綴，只補上尾端缺少的標題，不改動已有資料。 */
+function ensureTrailingHeaders_(name) {
+  var sh = sheet_(name);
+  var want = SHEETS[name];
+  var lastCol = sh.getLastColumn();
+  if (lastCol < 1) return;
+  var have = sh.getRange(1, 1, 1, lastCol).getValues()[0].map(str_);
+  while (have.length && !have[have.length - 1]) have.pop();
+  for (var i = 0; i < have.length; i++) {
+    if (have[i] !== want[i]) return;
+  }
+  if (have.length < want.length) {
+    var missing = want.slice(have.length);
+    sh.getRange(1, have.length + 1, 1, missing.length).setValues([missing]);
+  }
+}
+
 function append_(name, obj) {
+  ensureTrailingHeaders_(name);
   var sh = sheet_(name);
   var vals = rowValues_(name, obj);
   var r = sh.getLastRow() + 1;
@@ -220,6 +238,7 @@ function append_(name, obj) {
 }
 
 function update_(name, row, obj) {
+  ensureTrailingHeaders_(name);
   var vals = rowValues_(name, obj);
   sheet_(name).getRange(row, 1, 1, vals.length).setValues([vals]);
 }
@@ -312,7 +331,7 @@ function login_(idRaw, secret, adminMode) {
     if (adminMode && !canManage_(m)) {
       ok = false;
     } else if (pinSet_(m)) {
-      ok = /^\d{6}$/.test(secret) && checkPin_(m, secret); // 已自設秘碼：只接受 6 位數字
+      ok = /^\d{6}$/.test(secret) && checkPin_(m, secret); // 已自設密碼：只接受 6 位數字
     } else {
       // 首次登入／重設後：密碼為隊員編號 CAS No.
       ok = secret === casNo_(m.cas_no);
@@ -324,7 +343,7 @@ function login_(idRaw, secret, adminMode) {
     log_(cas, adminMode ? 'adminLoginFail' : 'loginFail', cas);
     throw new Error(adminMode
       ? '隊員編號或密碼錯誤，或沒有管理登入權限'
-      : '隊員編號或密碼錯誤（首次登入用隊員編號，之後用 6 位秘碼）');
+      : '隊員編號或密碼錯誤（首次登入用隊員編號，之後用 6 位密碼）');
   }
   // 登入成功後清走任何明文後台密碼欄（LG-08）
   if (str_(m.admin_password)) {
@@ -342,7 +361,7 @@ function login_(idRaw, secret, adminMode) {
   return { token: token, user: user };
 }
 
-/* ---------- 自設秘碼 Personal PIN ---------- */
+/* ---------- 自設密碼 Personal PIN ---------- */
 function pinSet_(m) { return /^h:/.test(str_(m.pin)); }
 function hashPin_(cas, salt, pin) {
   var raw = Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, salt + ':' + cas + ':' + pin, Utilities.Charset.UTF_8);
@@ -364,12 +383,12 @@ function weakPin_(pin, cas) {
 }
 function setPin_(s, token, req) {
   var pin = str_(req.pin);
-  if (!/^\d{6}$/.test(pin)) throw new Error('秘碼須為剛好 6 位數字 PIN must be exactly 6 digits');
+  if (!/^\d{6}$/.test(pin)) throw new Error('密碼須為剛好 6 位數字 PIN must be exactly 6 digits');
   var weak = weakPin_(pin, s.cas_no);
-  if (weak) throw new Error('秘碼太簡單：' + weak);
+  if (weak) throw new Error('密碼太簡單：' + weak);
   var m = readTable_('Members').filter(function (x) { return casNo_(x.cas_no) === s.cas_no; })[0];
   if (!m) throw new Error('名單內沒有此隊員編號');
-  if (!s.must_set_pin && !checkPin_(m, req.old_pin)) throw new Error('現有秘碼不正確 Current PIN incorrect');
+  if (!s.must_set_pin && !checkPin_(m, req.old_pin)) throw new Error('現有密碼不正確 Current PIN incorrect');
   m.pin = makePin_(s.cas_no, pin);
   m.admin_password = ''; // LG-08：唔存明文
   update_('Members', m._row, m);
@@ -378,7 +397,7 @@ function setPin_(s, token, req) {
   log_(s.cas_no, 'setPin', '');
   return true;
 }
-/** 重設秘碼：只限中隊指揮官；可一人或批量（cas_no / cas_nos），包括自己 */
+/** 重設密碼：只限中隊指揮官；可一人或批量（cas_no / cas_nos），包括自己 */
 function adminResetPin_(s, req) {
   if (!isCommander_(s)) throw new Error('只限中隊指揮官重設密碼 Commander only');
   var list = [];
@@ -559,6 +578,7 @@ function register_(s, req) {
     early_leave: req.early_leave ? 'Y' : 'N',
     early_leave_time: req.early_leave ? hhmmTime_(req.early_leave_time || op.early_leave_time) : '',
     late_arrival: req.late_arrival ? 'Y' : 'N',
+    late_arrival_time: req.late_arrival ? hhmmTime_(req.late_arrival_time) : '',
     self_arrive: req.self_arrive ? 'Y' : 'N',
     reg_tier: s.platoon === 'KB0' ? 'kb0' : 'main',
     draft_status: '', not_recommended: '', not_recommended_by: '', notice: ''
@@ -627,6 +647,8 @@ function applyRegOptionPatch_(op, r, patch) {
   if (patch.early_leave_time !== undefined) r.early_leave_time = hhmmTime_(patch.early_leave_time);
   if (r.early_leave !== 'Y') r.early_leave_time = '';
   if (patch.late_arrival !== undefined) r.late_arrival = (patch.late_arrival === true || patch.late_arrival === 'Y') ? 'Y' : 'N';
+  if (patch.late_arrival_time !== undefined) r.late_arrival_time = hhmmTime_(patch.late_arrival_time);
+  if (r.late_arrival !== 'Y') r.late_arrival_time = '';
   if (patch.self_arrive !== undefined) r.self_arrive = (patch.self_arrive === true || patch.self_arrive === 'Y') ? 'Y' : 'N';
 }
 
@@ -683,7 +705,8 @@ function myRegistrations_(s) {
     x.op = pick_(o, ['id', 'title', 'type', 'date', 'date_end', 'muster_time', 'op_start', 'dismiss_time',
       'assembly_point', 'location', 'deadline', 'status', 'roster_stage', 'confirmed_at',
       'meal_mode', 'meals', 'transport_mode', 'parking_provided', 'overnight_allowed',
-      'allow_early_leave', 'allow_late_arrival', 'allow_self_arrive', 'oic', 'deputy', 'third_ic', 'title_en', 'location_en', 'early_leave_time']);
+      'allow_early_leave', 'allow_late_arrival', 'allow_self_arrive', 'oic', 'deputy', 'third_ic', 'title_en', 'location_en', 'early_leave_time',
+      'manpower', 'recruit_officers', 'home_team', 'kb_is_main']);
     return x;
   }).sort(function (a, b) { return (b.op.date || '').localeCompare(a.op.date || ''); });
 }
@@ -1215,6 +1238,7 @@ function adminAddRegistration_(s, req) {
     early_leave: req.early_leave ? 'Y' : 'N',
     early_leave_time: req.early_leave ? hhmmTime_(req.early_leave_time || op.early_leave_time) : '',
     late_arrival: req.late_arrival ? 'Y' : 'N',
+    late_arrival_time: req.late_arrival ? hhmmTime_(req.late_arrival_time) : '',
     self_arrive: req.self_arrive ? 'Y' : 'N',
     reg_tier: m.platoon === 'KB0' ? 'kb0' : 'main',
     draft_status: '', not_recommended: '', not_recommended_by: '', notice: ''
@@ -1283,6 +1307,16 @@ var NOTICE_KINDS = {
 };
 
 function zh_(s) { return str_(s).split(' ')[0]; }
+function uniformDisplay_(s) {
+  return splitList_(s).map(function (u) {
+    var head = zh_(u);
+    if (head === '長袖行動制服') return '長袖行動';
+    if (head === '短袖行動制服') return '短袖行動';
+    if (head === '戶外制服') return '營務制服';
+    if (head === 'No.1' || u.indexOf('No.1') === 0) return '一級制服';
+    return head;
+  }).filter(String).join('、');
+}
 function splitList_(s) { return str_(s).split(/[,，\n]/).map(function (x) { return x.trim(); }).filter(String); }
 function hhmm_(t) { return str_(t).replace(':', ''); }
 function waDate_(d) {
@@ -1319,7 +1353,7 @@ function personLine_(r, i) {
   return (i + 1) + '. ' + r.platoon + ' ' + r.name + ' ' + r.cas_no + ' ' + r.rank;
 }
 function waHeader_(op, strength) {
-  var dress = [op.uniform && zh_(op.uniform)].concat(splitList_(op.dress_extras).map(zh_)).concat(splitList_(str_(op.dress_code).replace(/[、；;]/g, ','))).filter(Boolean).join('、');
+  var dress = [op.uniform && uniformDisplay_(op.uniform)].concat(splitList_(op.dress_extras).map(zh_)).concat(splitList_(str_(op.dress_code).replace(/[、；;]/g, ','))).filter(Boolean).join('、');
   var meal = op.meal_mode ? zh_(normalizeMealMode_(op.meal_mode)) : '';
   var vehicle = [op.vehicle_driver && ('司機 ' + op.vehicle_driver), op.vehicle_phone, op.vehicle_kind, op.vehicle_plate].filter(Boolean).join(' / ');
   return nl_([
