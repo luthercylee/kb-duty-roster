@@ -23,14 +23,14 @@ type Pat = { re: RegExp; hant?: string; hans?: string; en: string };
 // 動態訊息（含數字、名稱）的樣式翻譯。{n} 代表原文擷取的第 n 組。
 const PATTERNS: Pat[] = [
   { re: /^各分隊正選總和（(\d+)）必須等於招募實力（(\d+)）$/, en: 'The total Main quota of all platoons ({1}) must equal the Recruit Strength ({2})' },
-  { re: /^已重設 (\S+) 的秘碼，該人員下次可用本人隊員編號作為首次密碼登入並重新設定 6 位秘碼。$/, hant: '已重設 {1} 的秘碼，該人員下次可使用本人隊員編號作為首次密碼登入並重新設定 6 位數字秘碼。', hans: '已重设 {1} 的秘码，该人员下次可使用本人队员编号作为首次密码登入并重新设定 6 位数字秘码。', en: 'The PIN of {1} has been reset. This person may next log in with their CAS No. as both ID and first-login password and set a new 6-digit PIN.' },
-  { re: /^已重設 (\d+) 人的秘碼（下次用本人隊員編號作為首次密碼登入）。(.*)$/, hant: '已重設 {1} 人的秘碼（下次使用本人隊員編號作為首次密碼登入）。{2}', hans: '已重设 {1} 人的秘码（下次使用本人队员编号作为首次密码登入）。{2}', en: 'PINs reset for {1} person(s) (next login with the CAS No. as both ID and first-login password). {2}' },
+  { re: /^已重設 (\S+) 的密碼，該人員下次可用本人隊員編號作為首次密碼登入並重新設定 6 位密碼。$/, hant: '已重設 {1} 的密碼，該人員下次可使用本人隊員編號作為首次密碼登入並重新設定 6 位數字密碼。', hans: '已重设 {1} 的密码，该人员下次可使用本人队员编号作为首次密码登入并重新设定 6 位数字密码。', en: 'The PIN of {1} has been reset. This person may next log in with their CAS No. as both ID and first-login password and set a new 6-digit PIN.' },
+  { re: /^已重設 (\d+) 人的密碼（下次用本人隊員編號作為首次密碼登入）。(.*)$/, hant: '已重設 {1} 人的密碼（下次使用本人隊員編號作為首次密碼登入）。{2}', hans: '已重设 {1} 人的密码（下次使用本人队员编号作为首次密码登入）。{2}', en: 'PINs reset for {1} person(s) (next login with the CAS No. as both ID and first-login password). {2}' },
   { re: /^找不到：(.+)$/, en: 'Not found: {1}' },
   { re: /^已匯入：新增 (\d+) 人，更新 (\d+) 人(.*)$/, en: 'Imported: {1} added, {2} updated{3}' },
   { re: /^，(\d+) 位舊職位持有人已清空職位$/, en: ', {1} previous post holder(s) had their post cleared' },
   { re: /^未知操作 Unknown action: (.*)$/, hant: '未知操作：{1}', hans: '未知操作：{1}', en: 'Unknown action: {1}' },
   { re: /^找不到工作表 Missing sheet: (.*?)（請先執行 setup）$/, hant: '找不到工作表：{1}（請先執行 setup）', hans: '找不到工作表：{1}（请先执行 setup）', en: 'Missing sheet: {1} (please run setup first)' },
-  { re: /^秘碼太簡單：(.*)$/, en: 'The PIN is too simple: {1}' },
+  { re: /^密碼太簡單：(.*)$/, en: 'The PIN is too simple: {1}' },
   { re: /^後備不足：已確認正選隊員 (\d+) 人，少於招募實力 (\d+) 人（仍欠 (\d+) 人），請請求友隊支援。$/, en: 'Insufficient reserves: {1} confirmed Main member(s), fewer than the Recruit Strength of {2} (short by {3}). Please request support from other units.' },
   { re: /^你在「(.+)」的報名已由長官（(.+)）於 (.+) 代取消報名。$/, en: 'Your registration for “{1}” was cancelled on your behalf by an officer ({2}) at {3}.' },
   { re: /^你在「(.+)」的名單已由長官（(.+)）於 (.+) 代退出。$/, en: 'You were withdrawn from the roster of “{1}” by an officer ({2}) at {3}.' },

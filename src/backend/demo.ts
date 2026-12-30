@@ -11,7 +11,7 @@ function addDays(n: number) {
   return d.toISOString().slice(0, 10);
 }
 
-/** 首次用 CAS No. 登入後設 6 位秘碼，回傳 token */
+/** 首次用 CAS No. 登入後設 6 位密碼，回傳 token */
 function loginWithCas(gas: ReturnType<typeof loadGas>, cas: string, pin = '258013') {
   const r = gas.call({ action: 'login', login_id: cas, password: cas });
   if (!r.ok) return null;
