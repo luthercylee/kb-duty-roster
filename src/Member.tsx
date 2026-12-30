@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useState } from 'react';
 import { PinForm } from './PinForm';
-import { call, fmtDate, fmtDT, fmtRecruitStrength, fmtTotalStrength, hoursUntilMuster, mealProvided, normalizeMealMode, opLocation, opTitle, splitList, transportProvided, parkingProvided, zh, STATUS_LABEL, OP_STATUS, type Operation, type Registration, type User } from './api';
+import { call, fmtDate, fmtDT, fmtOpTimeDays, fmtRecruitStrength, fmtTotalStrength, hoursUntilMuster, mealProvided, normalizeMealMode, opLocation, opTitle, splitList, transportProvided, parkingProvided, uniformDisplayList, zh, STATUS_LABEL, OP_STATUS, type Operation, type Registration, type User } from './api';
 import { Time24 } from './ui';
 import { PARKING_HQ_HINT, OVERNIGHT_HQ_HINT } from './quotaSuggest';
-import { Badge, Empty, ErrorBox, Info, Modal, Spinner, Tabs } from './ui';
+import { Badge, Empty, ErrorBox, Info, Modal, OpCardSummary, Spinner, Tabs } from './ui';
 import { tr, translateText } from './i18n';
 
 function Sec({ t, children }: { t: string; children: React.ReactNode }) {
@@ -16,18 +16,14 @@ function Sec({ t, children }: { t: string; children: React.ReactNode }) {
 }
 
 export function OpDetails({ op }: { op: Partial<Operation> }) {
-  const dress = [op.uniform, splitList(op.dress_extras).map(zh).join('、') && `另備：${splitList(op.dress_extras).map(zh).join('、')}`, op.dress_code && op.dress_code.replace(/^其他裝備[:：]\s*/, '')].filter(Boolean).join('\n');
+  const dress = [uniformDisplayList(op.uniform), splitList(op.dress_extras).map(zh).join('、') && `另備：${splitList(op.dress_extras).map(zh).join('、')}`, op.dress_code && op.dress_code.replace(/^其他裝備[:：]\s*/, '')].filter(Boolean).join('\n');
   const meal = normalizeMealMode(op.meal_mode);
-  const vehicleInfo = [op.vehicle_driver && `司機：${op.vehicle_driver}`, op.vehicle_phone && `電話：${op.vehicle_phone}`, op.vehicle_kind, op.vehicle_plate].filter(Boolean).join(' / ');
-  const transportText = transportProvided(op)
-    ? ['提供交通接送', vehicleInfo || op.vehicles].filter(Boolean).join('\n')
-    : [op.transport_mode && zh(op.transport_mode)].filter(Boolean).join('：');
   return (
     <div className="space-y-3">
       <Sec t={tr("時 Time")}>
         <Info label={tr("日期 Date")} value={op.date_end && op.date_end !== op.date ? `${fmtDate(op.date || '')} 至 ${fmtDate(op.date_end)}` : fmtDate(op.date || '')} />
         <Info label={tr("集合時間")} value={op.muster_time} />
-        <Info label={tr("行動時間")} value={[op.op_start, op.dismiss_time].filter(Boolean).join(' – ')} />
+        <Info label={tr("行動時間")} value={fmtOpTimeDays(op)} />
         <Info label={tr("截止報名")} value={fmtDT(op.deadline || '')} />
       </Sec>
       <Sec t={tr("地 Location")}>
@@ -51,7 +47,6 @@ export function OpDetails({ op }: { op: Partial<Operation> }) {
         <Info label={tr("夜間逗留")} value={op.overnight_allowed === 'Y' ? `可申請：${op.overnight_location || ''}${op.overnight_from ? `（${op.overnight_from} 至翌日 ${op.overnight_to}）` : ''}` : '不設'} />
       </Sec>
       <Sec t={tr("行 Transport")}>
-        <Info label={tr("交通")} value={transportText} />
         <Info label={tr("總部泊車")} value={parkingProvided(op) ? '可申請總部臨時泊車' : '不提供泊車申請'} />
       </Sec>
     </div>
@@ -89,6 +84,7 @@ function RegOptionsForm({
     early_leave: initial ? initial.early_leave === 'Y' : false,
     early_leave_time: initial?.early_leave_time || op.early_leave_time || '',
     late_arrival: initial ? initial.late_arrival === 'Y' : false,
+    late_arrival_time: initial?.late_arrival_time || '',
     self_arrive: initial ? initial.self_arrive === 'Y' : false,
   });
   const [err, setErr] = useState('');
@@ -142,6 +138,11 @@ function RegOptionsForm({
             {op.allow_late_arrival === 'Y' && (
               <label className="flex items-center gap-2 text-sm">
                 <input type="checkbox" checked={f.late_arrival} onChange={(e) => set('late_arrival', e.target.checked)} data-testid="checkbox-late-arrival" /> {tr("遲到")}</label>
+            )}
+            {op.allow_late_arrival === 'Y' && f.late_arrival && (
+              <label className="flex items-center gap-2 text-sm">{tr("遲到時間")}
+                <Time24 value={f.late_arrival_time} onChange={(v) => set('late_arrival_time', v)} testId="input-late-arrival-time" label="遲到時間" />
+              </label>
             )}
             {op.allow_self_arrive === 'Y' && (
               <label className="flex items-center gap-2 text-sm">
@@ -282,12 +283,7 @@ function OpsList({ onChanged }: { onChanged: () => void }) {
               </div>
             </div>
             <h3 className="mt-0.5 text-base font-semibold text-navy-800">{opTitle(op)}</h3>
-            <div className="mt-1.5 text-sm text-slate-600">
-              <p className="sm:inline">{translateText(fmtDate(op.date))}</p>
-              <p className="sm:inline"><span className="hidden sm:inline"> {tr("· ")}</span>{tr("集合")}{' '}{op.muster_time}</p>
-              <p className="sm:inline"><span className="hidden sm:inline"> · </span>{translateText(op.assembly_point || opLocation(op))}</p>
-            </div>
-            {op.deadline && <p className="mt-0.5 text-xs text-slate-600">{tr("截止報名：")}{fmtDT(op.deadline)}</p>}
+            <OpCardSummary op={op} />
             <div className="mt-3 flex flex-wrap gap-2">
               <button className="btn-outline py-1.5 text-xs" onClick={() => setDetail(op)}>{tr("檢視詳情")}</button>
               {!my && op.can_register && (
@@ -402,14 +398,14 @@ function MyDuties({ refreshKey }: { refreshKey: number }) {
         const isActive = r.status !== 'withdrawn' && r.status !== 'cancelled';
         const isConfirmed = !!op.confirmed_at;
         const locked48h = isConfirmed && hoursUntilMuster(op) <= 48;
-        const ticks = [r.early_leave === 'Y' && (tr('早走') + (r.early_leave_time ? ' ' + r.early_leave_time : '')), r.late_arrival === 'Y' && tr('遲到'), r.self_arrive === 'Y' && tr('自行到場')].filter(Boolean).join('、');
+        const ticks = [r.early_leave === 'Y' && (tr('早走') + (r.early_leave_time ? ' ' + r.early_leave_time : '')), r.late_arrival === 'Y' && (tr('遲到') + (r.late_arrival_time ? ' ' + r.late_arrival_time : '')), r.self_arrive === 'Y' && tr('自行到場')].filter(Boolean).join('、');
 
         return (
           <div key={r.id} className="card p-4" data-testid={`my-reg-${r.id}`}>
             <div className="flex flex-wrap items-start justify-between gap-2">
               <div>
                 <h3 className="text-base font-semibold text-navy-800">{opTitle(op) || r.op_id}</h3>
-                <p className="text-xs text-slate-500">{translateText(fmtDate(op.date || ''))} {tr("· 集合")}{' '}{op.muster_time} · {translateText(op.assembly_point || opLocation(op))}</p>
+                <OpCardSummary op={op} />
               </div>
               <Badge cls={st.cls}>{st.zh}</Badge>
             </div>

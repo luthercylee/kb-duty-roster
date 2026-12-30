@@ -50,7 +50,7 @@ export interface Registration {
   remarks: string; status: string; admin_remarks: string; created_at: string; updated_at: string;
   park_from: string; park_to: string; overnight: string;
   vehicle_type?: string; contact_phone?: string;
-  early_leave?: string; late_arrival?: string; self_arrive?: string; early_leave_time?: string;
+  early_leave?: string; late_arrival?: string; self_arrive?: string; early_leave_time?: string; late_arrival_time?: string;
   reg_tier?: 'main' | 'reserve' | 'kb0' | '';
   draft_status?: '' | 'confirmed' | 'waitlist' | 'rejected' | 'withdrawn';
   not_recommended?: string;
@@ -298,6 +298,62 @@ export const combineDeadline = (date: string, time: string) => {
   if (!date) return time;
   return date.slice(0, 10) + 'T' + time.slice(0, 5);
 };
+const compactHM = (t?: string) => (t || '').replace(':', '').slice(0, 4);
+const dayOfMonth = (d?: string) => {
+  const m = /^\d{4}-\d{2}-(\d{2})/.exec(d || '');
+  return m ? m[1] : '';
+};
+const ymdCompact = (d?: string) => {
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(d || '');
+  return m ? m[1] + m[2] + m[3] : '';
+};
+/** 詳情「行動時間」：日子 + 時間（無冒號），例如 31 1200 - 01 0500。 */
+export function fmtOpTimeDays(op: Partial<Operation>) {
+  const startDay = dayOfMonth(op.date);
+  const endDay = dayOfMonth(op.date_end || op.date);
+  const left = [startDay, compactHM(op.op_start)].filter(Boolean).join(' ');
+  const right = [endDay, compactHM(op.dismiss_time)].filter(Boolean).join(' ');
+  if (left && right) return left + ' - ' + right;
+  return left || right;
+}
+/** 卡片日期及時間：YYYYMMDD HHMM - YYYYMMDD HHMM，例如 20261231 1200 - 20270101 0500。 */
+export function fmtOpRangeCompact(op: Partial<Operation>) {
+  const startDate = ymdCompact(op.date);
+  const endDate = ymdCompact(op.date_end || op.date);
+  const left = [startDate, compactHM(op.op_start)].filter(Boolean).join(' ');
+  const right = [endDate, compactHM(op.dismiss_time)].filter(Boolean).join(' ');
+  if (left && right) return left + ' - ' + right;
+  return left || right;
+}
+/** 帶隊長官：OIC / 2nd-IC / 3rd-IC；全部未指定時顯示 —。 */
+export function leadingOfficers(op: Partial<Operation>) {
+  const parts = [
+    op.oic && 'OIC：' + op.oic,
+    op.deputy && '2nd-IC：' + op.deputy,
+    op.third_ic && '3rd-IC：' + op.third_ic,
+  ].filter(Boolean);
+  return parts.length ? parts.join(' · ') : '—';
+}
+const UNIFORM_DISPLAY: [string, string][] = [
+  ['長袖行動制服', '長袖行動'],
+  ['短袖行動制服', '短袖行動'],
+  ['戶外制服', '營務制服'],
+  ['No.1', '一級制服'],
+  ['便服', '便服'],
+];
+/** 制服顯示名稱。儲存值保持舊標籤，只改顯示。 */
+export function uniformDisplayName(u?: string) {
+  const raw = (u || '').trim();
+  const head = raw.split(' ')[0];
+  for (const [oldName, next] of UNIFORM_DISPLAY) {
+    if (head === oldName || raw === oldName || raw.startsWith(oldName + ' ')) return next;
+  }
+  return head || raw;
+}
+export function uniformDisplayList(s?: string) {
+  return splitList(s).map(uniformDisplayName).filter(Boolean).join('、');
+}
+
 export const splitList = (s?: string) => (s || '').split(/[,，\n]/).map((x) => x.trim()).filter(Boolean);
 export const zh = (s?: string) => (s || '').split(' ')[0];
 

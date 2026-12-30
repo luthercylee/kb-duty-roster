@@ -1,6 +1,30 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import * as XLSX from 'xlsx';
 import { getLang, tr, translateText } from './i18n';
+import { fmtOpRangeCompact, fmtRecruitStrength, leadingOfficers, opLocation, type Operation } from './api';
+
+export function OpCardSummary({ op }: { op: Partial<Operation> }) {
+  const range = fmtOpRangeCompact(op);
+  const place = opLocation(op);
+  const strength = fmtRecruitStrength(op);
+  const kbMain = op.kb_is_main === 'N' ? '否（支援友隊）' : '是（KB 為行動主隊）';
+  return (
+    <div className="mt-1 space-y-0.5 text-sm text-slate-600" data-testid="op-card-summary">
+      <p data-testid="op-card-when">
+        <span>{range || '—'}</span>
+        {place ? <span>{' '}{translateText(place)}</span> : null}
+      </p>
+      <p data-testid="op-card-officers">
+        <span>{tr("帶隊長官")}{' '}{translateText(leadingOfficers(op))}</span>
+        <span>{' '}{tr("招募實力")}{' '}{strength ? strength + ' ' + tr('人') : tr('不限')}</span>
+      </p>
+      <p data-testid="op-card-main">
+        <span>{tr("KB 中隊作為主隊")}{'：'}{tr(kbMain)}</span>
+        <span>{' '}{tr("作為主隊的 KB 分隊")}{'：'}{op.home_team || 'KB1'}</span>
+      </p>
+    </div>
+  );
+}
 
 export function Badge({ cls, children }: { cls: string; children: ReactNode }) {
   return <span className={`inline-flex items-center whitespace-nowrap rounded px-1.5 py-0.5 text-xs font-medium ring-1 ring-inset ${cls}`}>{typeof children === 'string' ? translateText(children) : children}</span>;
