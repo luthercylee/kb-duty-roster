@@ -1,4 +1,4 @@
-import { fmtRecruitStrength, hasQuota, isOfficer, mealProvided, normalizeMealMode, QUOTA_PLATOONS, qKey, splitList, transportProvided, zh, type Operation, type Registration } from './api';
+import { fmtRecruitStrength, hasQuota, isOfficer, mealProvided, normalizeMealMode, QUOTA_PLATOONS, qKey, splitList, transportProvided, uniformDisplayList, zh, type Operation, type Registration } from './api';
 
 const appUrl = () => (typeof window !== 'undefined' ? window.location.origin + window.location.pathname : '');
 const WD = ['日', '一', '二', '三', '四', '五', '六'];
@@ -17,7 +17,7 @@ export const waTime = (op: Operation) => {
   const a = hhmm(op.op_start || op.muster_time), b = hhmm(op.dismiss_time);
   return [a, b].filter(Boolean).join('-');
 };
-export const waDress = (op: Operation) => [op.uniform && zh(op.uniform), ...splitList(op.dress_extras).map(zh), ...splitList((op.dress_code || '').replace(/[、；;]/g, ','))].filter(Boolean).join('、');
+export const waDress = (op: Operation) => [op.uniform && uniformDisplayList(op.uniform), ...splitList(op.dress_extras).map(zh), ...splitList((op.dress_code || '').replace(/[、；;]/g, ','))].filter(Boolean).join('、');
 export const waMeal = (op: Operation) => (op.meal_mode ? zh(normalizeMealMode(op.meal_mode)) : '');
 
 const active = (r: Registration) => r.status === 'confirmed';

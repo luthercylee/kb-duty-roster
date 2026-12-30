@@ -27,10 +27,21 @@ export function createGasEnv(store) {
     const sheet = {
       getDataRange: () => ({ getValues: () => data.map((r) => r.slice()) }),
       getLastRow: () => data.length,
+      getLastColumn: () => data.reduce((m, r) => Math.max(m, r.length), 0),
       setFrozenRows: () => {},
       deleteRow: (r) => { data.splice(r - 1, 1); },
       getRange: (row, col, nRows, nCols) => ({
         setNumberFormat() { return this; },
+        getValues() {
+          const out = [];
+          for (let i = 0; i < (nRows || 1); i++) {
+            const src = data[row - 1 + i] || [];
+            const line = [];
+            for (let j = 0; j < (nCols || 1); j++) line.push(src[col - 1 + j] === undefined ? '' : src[col - 1 + j]);
+            out.push(line);
+          }
+          return out;
+        },
         setValues(vals) {
           for (let i = 0; i < vals.length; i++) {
             const r = row - 1 + i;

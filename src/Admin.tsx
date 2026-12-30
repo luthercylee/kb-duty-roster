@@ -4,9 +4,9 @@ import {
   call, combineDeadline, deadlineTimeOf, DRAFT_STATUS_LABEL, DRESS_EXTRA_GROUPS,
   fmtDate, fmtDT, hasQuota, hoursUntilMuster, MEAL_MODES, mealProvided,
   nominalRollRows, OP_STATUS, OP_TYPES, parkingProvided, parseOrder, PLATOONS, qKey,
-  fmtRecruitStrength, joinStrength, localizeOpText, normalizeMealMode, opLocation, opTitle, splitStrength,
-  QUOTA_PLATOONS, rankWeight, splitList, STATUS_LABEL, TIME_TICK_OPTIONS, TRANSPORT_MODES,
-  transportProvided, UNIFORMS, zh,
+  joinStrength, localizeOpText, normalizeMealMode, opTitle, splitStrength,
+  QUOTA_PLATOONS, rankWeight, splitList, STATUS_LABEL, TIME_TICK_OPTIONS,
+  uniformDisplayName, UNIFORMS, zh,
   type ConfirmRosterResult, type DraftResult, type Member, type Operation, type Registration, type User,
 } from './api';
 import { mainQuotaTotal, OVERNIGHT_HQ_HINT, PARKING_HQ_HINT, suggestQuotas, type QuotaTeam } from './quotaSuggest';
@@ -14,7 +14,7 @@ import { OpDetails } from './Member';
 import { FormsPanel } from './FormsPanel';
 import { NoticesPanel } from './NoticesPanel';
 import { waRecruit, waReminder, waRoster } from './whatsapp';
-import { Badge, Empty, ErrorBox, exportXlsx, Modal, Spinner, Tabs, Time24 } from './ui';
+import { Badge, Empty, ErrorBox, exportXlsx, Modal, OpCardSummary, Spinner, Tabs, Time24 } from './ui';
 import { getLang, tr, translateText } from './i18n';
 
 const EMPTY_OP: Partial<Operation> = {
@@ -141,8 +141,8 @@ function QuotaEditor({ f, set }: { f: Partial<Operation>; set: (k: keyof Operati
   const mismatch = (hasQuota(f) || kb0 > 0) && need > 0 && sum !== need;
   return (
     <div className="sm:col-span-2">
-      <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
-        <div className="flex flex-col rounded-md border border-slate-200 bg-slate-50 p-2">
+      <div className="flex gap-2 overflow-x-auto pb-2 snap-x sm:grid sm:grid-cols-5 sm:overflow-visible" data-testid="quota-scroll">
+        <div className="flex w-[46%] shrink-0 snap-start flex-col rounded-md border border-slate-200 bg-slate-50 p-2 sm:w-auto">
           <p className="mb-1 flex min-h-[3.25rem] items-start justify-center text-center text-xs font-semibold text-navy-800">{tr("KB0（長官自選）")}</p>
           <div className="space-y-1">
             <label className="block text-[11px] text-slate-500">{tr("正選名額")}<input className="input !py-1 text-center" type="number" min={0} placeholder="0" value={f.q_kb0_main ?? '0'} onChange={(e) => set('q_kb0_main', e.target.value)} data-testid="input-q-kb0-main" />
@@ -150,7 +150,7 @@ function QuotaEditor({ f, set }: { f: Partial<Operation>; set: (k: keyof Operati
           </div>
         </div>
         {QUOTA_PLATOONS.map((p) => (
-          <div key={p} className="flex flex-col rounded-md border border-slate-200 bg-slate-50 p-2">
+          <div key={p} className="flex w-[46%] shrink-0 snap-start flex-col rounded-md border border-slate-200 bg-slate-50 p-2 sm:w-auto">
             <p className="mb-1 flex min-h-[3.25rem] items-start justify-center text-center text-xs font-semibold text-navy-800"><span>{p}{f.home_team === p ? (getLang() === 'en' ? ' ' : '') + tr('（主隊）') : ''}</span></p>
             <div className="space-y-1">
               <label className="block text-[11px] text-slate-500">{tr("建議正選")}<input className="input !py-1 text-center" type="number" min={0} placeholder="0" value={(f[qKey(p, 'main')] as string) || ''} onChange={(e) => set(qKey(p, 'main'), e.target.value)} data-testid={`input-q-${p.toLowerCase()}-main`} />
@@ -359,15 +359,15 @@ function OpForm({
         </div>
         <p className="mt-1 text-xs text-slate-500">{tr("報名正選上限取隊員數；KB0 長官由中隊指揮官自選。")}</p>
       </F>
-      <F label={tr("主隊 Home Team *")}>
-        <select className="input" value={f.home_team || 'KB1'} data-testid="select-op-home-team" onChange={(e) => applySuggest({ home_team: e.target.value })}>
-          {QUOTA_PLATOONS.map((p) => <option key={p} value={p}>{p}</option>)}
-        </select>
-      </F>
-      <F label={tr("KB 是否行動主隊 *")}>
+      <F label={tr("KB 中隊作為主隊 *")}>
         <select className="input" value={f.kb_is_main || 'Y'} data-testid="select-op-kb-is-main" onChange={(e) => applySuggest({ kb_is_main: e.target.value })}>
           <option value="Y">{tr("是（KB 為行動主隊）")}</option>
           <option value="N">{tr("否（支援友隊）")}</option>
+        </select>
+      </F>
+      <F label={tr("作為主隊的 KB 分隊 *")}>
+        <select className="input" value={f.home_team || 'KB1'} data-testid="select-op-home-team" onChange={(e) => applySuggest({ home_team: e.target.value })}>
+          {QUOTA_PLATOONS.map((p) => <option key={p} value={p}>{p}</option>)}
         </select>
       </F>
       <div className="flex items-end sm:col-span-2">
@@ -386,15 +386,6 @@ function OpForm({
           </label>
         ))}
       </div>
-      {f.allow_early_leave === 'Y' && (
-        <div className="border-l-2 border-navy-200 pl-3 sm:col-span-2" data-testid="op-early-leave-time-block">
-          <div className="sm:max-w-xs">
-            <label className="label">{tr("早走時間")}</label>
-            <Time24 value={f.early_leave_time} onChange={(v) => setF((p) => ({ ...p, early_leave_time: v }))} testId="input-op-early-leave-time" label="早走時間" />
-          </div>
-          <p className="mt-1 text-xs text-slate-500">{tr("此時間屬於「提供早走」。")}</p>
-        </div>
-      )}
 
       <H t={tr("4. 制服飾")} />
       <div className="sm:col-span-2" data-testid="op-uniforms">
@@ -405,7 +396,7 @@ function OpForm({
             return (
               <label key={u} className={'cursor-pointer rounded-md border px-2.5 py-1.5 text-sm ' + (on ? 'border-navy-600 bg-navy-50 text-navy-800' : 'border-slate-300')}>
                 <input type="checkbox" className="sr-only" checked={on} onChange={() => toggleUniform(u)} />
-                {translateText(zh(u))}
+                {translateText(uniformDisplayName(u))}
               </label>
             );
           })}
@@ -470,20 +461,6 @@ function OpForm({
       )}
 
       <H t={tr("7. 行 Transport & Parking")} />
-      <F label={tr("交通安排 Transport")} span>
-        <select className="input" value={f.transport_mode || ''} onChange={(e) => setF((p) => ({ ...p, transport_mode: e.target.value }))} data-testid="select-op-transport">
-          <option value="">{tr("— 請選擇 —")}</option>
-          {TRANSPORT_MODES.map((m) => <option key={m} value={m}>{translateText(m)}</option>)}
-        </select>
-      </F>
-      {transportProvided(f) && (
-        <>
-          <F label={tr("司機名稱")}>{inp('vehicle_driver', { placeholder: tr('例：黃志強') })}</F>
-          <F label={tr("司機電話")}>{inp('vehicle_phone', { placeholder: tr('例：91234567') })}</F>
-          <F label={tr("車輛類型")}>{inp('vehicle_kind', { placeholder: tr('例：16座小巴') })}</F>
-          <F label={tr("車牌號碼")}>{inp('vehicle_plate', { placeholder: tr('例：AB1234') })}</F>
-        </>
-      )}
       <F label={tr("總部泊車申請")} span>
         <select className="input" value={f.parking_provided || 'N'} data-testid="select-op-parking" onChange={(e) => {
           const v = e.target.value;
@@ -958,12 +935,7 @@ function OpManage({ op, user, onBack, onEdit, onChanged }: { op: Operation; user
             {op.roster_stage === 'confirmed' && <Badge cls="bg-emerald-50 text-emerald-700 ring-emerald-200">{tr("最終名單已確認")}{' '}{fmtDT(op.confirmed_at || '')}</Badge>}
           </div>
         </div>
-        <p className="mt-1 text-sm text-slate-600">
-          {translateText(fmtDate(op.date))} {tr("· 集合")}{' '}{op.muster_time} · {translateText(op.assembly_point || opLocation(op))} {tr("· 招募實力")}{' '}{fmtRecruitStrength(op) || tr('不限')} {tr("人 · 主隊")}{' '}{op.home_team || 'KB1'}（{op.kb_is_main === 'N' ? tr('支援友隊') : tr('KB 為主隊')}）
-        </p>
-        <p className="mt-0.5 text-xs text-slate-500">
-          OIC：{op.oic || '—'} · 2nd-IC：{op.deputy || '—'} · 3rd-IC：{op.third_ic || '—'} {tr("· 截止：")}{fmtDT(op.deadline)}
-        </p>
+        <OpCardSummary op={op} />
       </div>
 
       <ErrorBox msg={err} />
@@ -991,7 +963,7 @@ function OpManage({ op, user, onBack, onEdit, onChanged }: { op: Operation; user
           {sortedRegs.map((r, i) => {
             const st = STATUS_LABEL[r.status] || { zh: r.status, cls: 'bg-slate-100 text-slate-600 ring-slate-200' };
             const active = r.status !== 'withdrawn' && r.status !== 'cancelled';
-            const ticks = [r.early_leave === 'Y' && (tr('早走') + (r.early_leave_time ? ' ' + r.early_leave_time : '')), r.late_arrival === 'Y' && tr('遲到'), r.self_arrive === 'Y' && tr('自行到場')].filter(Boolean).join('、');
+            const ticks = [r.early_leave === 'Y' && (tr('早走') + (r.early_leave_time ? ' ' + r.early_leave_time : '')), r.late_arrival === 'Y' && (tr('遲到') + (r.late_arrival_time ? ' ' + r.late_arrival_time : '')), r.self_arrive === 'Y' && tr('自行到場')].filter(Boolean).join('、');
             const extras = [r.meal === 'Y' && tr`膳:${r.meal_pref || 'Y'}`, r.parking === 'Y' && tr`泊:${r.vehicle_no}`, r.overnight === 'Y' && tr('夜宿')].filter(Boolean).join(' · ') || '—';
             return (
               <div key={r.id} className="card p-3 text-sm">
@@ -1039,7 +1011,7 @@ function OpManage({ op, user, onBack, onEdit, onChanged }: { op: Operation; user
               {sortedRegs.map((r, i) => {
                 const st = STATUS_LABEL[r.status] || { zh: r.status, cls: 'bg-slate-100 text-slate-600 ring-slate-200' };
                 const active = r.status !== 'withdrawn' && r.status !== 'cancelled';
-                const ticks = [r.early_leave === 'Y' && (tr('早走') + (r.early_leave_time ? ' ' + r.early_leave_time : '')), r.late_arrival === 'Y' && tr('遲到'), r.self_arrive === 'Y' && tr('自行到場')].filter(Boolean).join('、');
+                const ticks = [r.early_leave === 'Y' && (tr('早走') + (r.early_leave_time ? ' ' + r.early_leave_time : '')), r.late_arrival === 'Y' && (tr('遲到') + (r.late_arrival_time ? ' ' + r.late_arrival_time : '')), r.self_arrive === 'Y' && tr('自行到場')].filter(Boolean).join('、');
                 return (
                   <tr key={r.id} data-testid={`row-reg-${r.id}`}>
                     <td className="td text-slate-400">{i + 1}</td>
@@ -1174,9 +1146,9 @@ function OpsAdmin({ user }: { user: User }) {
               <button type="button" key={o.id} className="card block w-full p-3 text-left" onClick={() => setSel(o)}>
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0">
-                    <p className="text-xs text-slate-500">{translateText(fmtDate(o.date))} · {o.muster_time}–{o.dismiss_time}</p>
-                    <p className="font-medium text-navy-800">{opTitle(o)}</p>
                     <p className="text-xs text-slate-500">{translateText(zh(o.type))}</p>
+                    <p className="font-medium text-navy-800">{opTitle(o)}</p>
+                    <OpCardSummary op={o} />
                   </div>
                   <div className="shrink-0 text-right">
                     <Badge cls={OP_STATUS[o.status]?.cls}>{OP_STATUS[o.status]?.zh}</Badge>
@@ -1260,7 +1232,7 @@ function Members({ user }: { user: User }) {
     setErr(''); setMsg('');
     try {
       await call('admin.resetPin', { cas_no: cas });
-      setMsg(`已重設 ${cas} 的秘碼，該人員下次可用本人隊員編號作為首次密碼登入並重新設定 6 位秘碼。`);
+      setMsg(`已重設 ${cas} 的密碼，該人員下次可用本人隊員編號作為首次密碼登入並重新設定 6 位密碼。`);
       setResetCas('');
       load();
     } catch (e) { setErr((e as Error).message); }
@@ -1271,7 +1243,7 @@ function Members({ user }: { user: User }) {
     if (!cas_nos.length) return;
     try {
       const r = await call<{ reset: number; missing?: string[] }>('admin.resetPin', { cas_nos });
-      setMsg(`已重設 ${r.reset} 人的秘碼（下次用本人隊員編號作為首次密碼登入）。${r.missing?.length ? `找不到：${r.missing.join(', ')}` : ''}`);
+      setMsg(`已重設 ${r.reset} 人的密碼（下次用本人隊員編號作為首次密碼登入）。${r.missing?.length ? `找不到：${r.missing.join(', ')}` : ''}`);
       setSelected(new Set());
       setConfirmBatch(false);
       load();
@@ -1329,7 +1301,7 @@ function Members({ user }: { user: User }) {
         <summary className="cursor-pointer font-medium text-navy-700">{tr("Excel 匯入及登入說明")}</summary>
         <div className="mt-1.5 space-y-1 leading-relaxed">
           <p>{tr("Excel 欄位：Rank、CAS No.、Name、Title、Gender（Platoon 可省略，會按職位推斷）。")}</p>
-          <p>{tr("登入 ID 為隊員編號；首次密碼為隊員編號；登入後須自設 6 位秘碼。")}</p>
+          <p>{tr("登入 ID 為隊員編號；首次密碼為隊員編號；登入後須自設 6 位密碼。")}</p>
           <p>{tr("重設密碼只限中隊指揮官（可一人、多人或全選，包括長官同自己）。")}</p>
         </div>
       </details>
@@ -1341,7 +1313,7 @@ function Members({ user }: { user: User }) {
           </button>
           {!confirmBatch ? (
             <button type="button" className="btn-outline !py-1 !text-xs text-red-700" disabled={!selected.size} onClick={() => setConfirmBatch(true)} data-testid="button-batch-reset-pin">
-              {tr("批量重設秘碼")}</button>
+              {tr("批量重設密碼")}</button>
           ) : (
             <span className="space-x-2">
               <button type="button" className="font-medium text-red-700 underline" onClick={resetSelected} data-testid="button-confirm-batch-reset-pin">{tr("確定重設已選")}</button>
@@ -1371,7 +1343,7 @@ function Members({ user }: { user: User }) {
                     <dt className="text-slate-500">{tr('姓名')}</dt><dd>{m.name}</dd>
                     <dt className="text-slate-500">{tr('性別')}</dt><dd>{m.gender}</dd>
                     <dt className="text-slate-500">{tr('權限')}</dt><dd>{translateText(roleLabel(m.role))}</dd>
-                    <dt className="text-slate-500">{tr('秘碼')}</dt>
+                    <dt className="text-slate-500">{tr('密碼')}</dt>
                     <dd>
                       {m.pin_set ? <span className="text-emerald-700">{tr("已設定")}</span> : <span className="text-slate-500">{tr("未設定（用隊員編號首次登入）")}</span>}
                       {isCommander && m.pin_set && (resetCas === m.cas_no
@@ -1389,7 +1361,7 @@ function Members({ user }: { user: User }) {
           <table className="w-full border-collapse">
             <thead><tr>
               {isCommander && <th className="th w-8"><span className="sr-only">{tr("選取")}</span></th>}
-              {[tr('分隊'), tr('職級'), 'CAS No.', tr('職位'), tr('姓名'), tr('性別'), tr('權限'), tr('秘碼')].map((h) => <th key={h} className="th">{h}</th>)}
+              {[tr('分隊'), tr('職級'), 'CAS No.', tr('職位'), tr('姓名'), tr('性別'), tr('權限'), tr('密碼')].map((h) => <th key={h} className="th">{h}</th>)}
             </tr></thead>
             <tbody>
               {list.map((m) => (
